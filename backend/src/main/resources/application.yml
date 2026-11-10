@@ -14,3 +14,13 @@ spring:
   mail:
     host: ${MAIL_HOST:localhost}
     port: ${MAIL_PORT:1025}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  health:
+    mail:
+      # An unreachable SMTP server must not mark the app unhealthy: alerts are retried on the next run.
+      enabled: false
