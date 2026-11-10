@@ -26,5 +26,18 @@ public interface DomainRepository extends JpaRepository<Domain, Long> {
             """)
     List<Long> findIdsWithoutResultSince(@Param("since") Instant since);
 
-    Page<Domain> findByUserIdOrderByHostname(long userId, Pageable pageable);
+    /**
+     * Dashboard rows in ONE statement: each domain left-joined to its latest check result (highest id), projected
+     * straight into a DTO. Replaces "load domains, then query the latest result per domain" (the N+1 problem).
+     */
+    @Query(value = """
+            select new dev.certwatcher.domain.DomainRow(d.id, d.hostname, d.port, r.status, r.notAfter, r.issuer, r.checkedAt)
+            from Domain d
+            left join CheckResult r on r.domain = d
+                and r.id = (select max(r2.id) from CheckResult r2 where r2.domain = d)
+            where d.user.id = :userId
+            order by d.hostname
+            """,
+            countQuery = "select count(d) from Domain d where d.user.id = :userId")
+    Page<DomainRow> findDashboardRows(@Param("userId") long userId, Pageable pageable);
 }
