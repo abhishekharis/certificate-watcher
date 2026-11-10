@@ -20,6 +20,7 @@ public class CheckService {
 
     private static final Logger log = LoggerFactory.getLogger(CheckService.class);
     private static final int MAX_ERROR_LENGTH = 1000;
+    private static final int MAX_NAME_LENGTH = 512; // width of check_results.issuer / subject
 
     private final DomainRepository domains;
     private final CheckResultRepository results;
@@ -61,12 +62,12 @@ public class CheckService {
             ResolvedTarget target = validator.validate(domain.getHostname(), domain.getPort());
             CertificateInfo info = fetcher.fetch(target);
             notAfter = info.notAfter();
-            issuer = info.issuer();
-            subject = info.subject();
+            issuer = truncate(info.issuer(), MAX_NAME_LENGTH);
+            subject = truncate(info.subject(), MAX_NAME_LENGTH);
             status = StatusRule.statusFor(notAfter, clock);
         } catch (CertificateFetchException | RuntimeException e) { // RuntimeException includes InvalidTargetException
             status = CheckStatus.UNREACHABLE;
-            error = truncate(e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+            error = truncate(e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName(), MAX_ERROR_LENGTH);
         }
 
         CheckStatus finalStatus = status;
@@ -84,6 +85,9 @@ public class CheckService {
                         finalStatus, finalNotAfter, finalIssuer, finalSubject, finalError)));
             });
         } catch (DataIntegrityViolationException e) {
+            if (domains.existsById(domainId)) {
+                throw e; // not the "deleted meanwhile" race: a real data problem must not be silently swallowed
+            }
             log.debug("Domain {} was deleted during its check; result dropped", domainId);
             return Optional.empty();
         }
@@ -91,7 +95,7 @@ public class CheckService {
         return saved;
     }
 
-    private static String truncate(String message) {
-        return message.length() <= MAX_ERROR_LENGTH ? message : message.substring(0, MAX_ERROR_LENGTH);
+    private static String truncate(String value, int max) {
+        return value == null || value.length() <= max ? value : value.substring(0, max);
     }
 }

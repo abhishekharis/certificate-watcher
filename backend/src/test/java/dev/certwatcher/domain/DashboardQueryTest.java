@@ -83,6 +83,18 @@ class DashboardQueryTest extends PostgresIntegrationTest {
     }
 
     @Test
+    void aCertificateThatExpiredSinceTheLastCheckShowsAsExpiredNotOk() {
+        Domain d = domain(admin, "stale.example.com");
+        // checked while valid ("OK"), but its expiry date has passed since and the daily job hasn't run again
+        result(d, Instant.now().minus(Duration.ofDays(5)), CheckStatus.OK, Instant.now().minus(Duration.ofDays(3)));
+
+        DomainView view = dashboard.list(admin.getId(), PageRequest.of(0, 10)).items().getFirst();
+
+        assertThat(view.status()).isEqualTo("EXPIRED");
+        assertThat(view.daysRemaining()).isNegative();
+    }
+
+    @Test
     void aDomainWithoutAnyResultIsPending() {
         domain(admin, "new.example.com");
 

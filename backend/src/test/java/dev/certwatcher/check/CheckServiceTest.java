@@ -93,4 +93,17 @@ class CheckServiceTest extends PostgresIntegrationTest {
     void unknownDomainReturnsEmpty() {
         assertThat(service.check(-1L)).isEmpty();
     }
+
+    @Test
+    void aVeryLongIssuerAndSubjectAreTruncatedInsteadOfLosingTheResult() throws Exception {
+        Domain d = newDomain("longdn.example.com");
+        String longName = "CN=" + "x".repeat(700);
+        when(fetcher.fetch(any())).thenReturn(new CertificateInfo(Instant.now().plus(Duration.ofDays(60)), longName, longName));
+
+        Optional<CheckResult> result = service.check(d.getId());
+
+        assertThat(result).isPresent();
+        assertThat(results.findById(result.get().getId()).orElseThrow().getIssuer()).hasSize(512);
+        assertThat(results.countByDomainId(d.getId())).isEqualTo(1);
+    }
 }

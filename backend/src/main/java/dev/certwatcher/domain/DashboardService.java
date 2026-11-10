@@ -1,5 +1,6 @@
 package dev.certwatcher.domain;
 
+import dev.certwatcher.check.CheckStatus;
 import dev.certwatcher.check.StatusRule;
 import java.time.Clock;
 import org.springframework.data.domain.Page;
@@ -30,7 +31,12 @@ public class DashboardService {
             return new DomainView(row.id(), row.hostname(), row.port(), "PENDING", null, null, null, null);
         }
         Long days = row.notAfter() == null ? null : StatusRule.daysRemaining(row.notAfter(), clock);
-        return new DomainView(row.id(), row.hostname(), row.port(), row.status().name(), days,
+        // The stored status is from check time. For a certificate we know the expiry of, recompute it now so the
+        // status never disagrees with "days left" (e.g. "OK" next to -3 days when a daily run was missed).
+        String status = row.notAfter() == null || row.status() == CheckStatus.UNREACHABLE
+                ? row.status().name()
+                : StatusRule.statusFor(row.notAfter(), clock).name();
+        return new DomainView(row.id(), row.hostname(), row.port(), status, days,
                 row.notAfter(), row.issuer(), row.checkedAt());
     }
 }
