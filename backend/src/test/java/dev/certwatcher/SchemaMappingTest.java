@@ -40,17 +40,17 @@ class SchemaMappingTest extends PostgresIntegrationTest {
     @Test
     void persistsAndReadsBackTheWholeChain() {
         Domain domain = newDomain();
-        results.save(new CheckResult(domain, Instant.now(), CheckStatus.EXPIRING, notAfter, "Issuer CA", "CN=example.com", null));
-        alerts.save(new AlertSent(domain, notAfter, 30, Instant.now()));
+        CheckResult savedResult = results.save(new CheckResult(domain, Instant.now(), CheckStatus.EXPIRING, notAfter, "Issuer CA", "CN=example.com", null));
+        AlertSent savedAlert = alerts.save(new AlertSent(domain, notAfter, 30, Instant.now()));
         em.flush();
         em.clear();
 
-        CheckResult loaded = results.findAll().getFirst();
+        CheckResult loaded = results.findById(savedResult.getId()).orElseThrow();
         assertThat(loaded.getStatus()).isEqualTo(CheckStatus.EXPIRING);
         assertThat(loaded.getNotAfter()).isEqualTo(notAfter);
         assertThat(loaded.getIssuer()).isEqualTo("Issuer CA");
-        assertThat(alerts.count()).isEqualTo(1);
-        assertThat(domains.findAll().getFirst().getHostname()).isEqualTo("example.com");
+        assertThat(alerts.findById(savedAlert.getId())).isPresent();
+        assertThat(domains.findById(domain.getId()).orElseThrow().getHostname()).isEqualTo("example.com");
     }
 
     @Test
@@ -65,8 +65,8 @@ class SchemaMappingTest extends PostgresIntegrationTest {
     @Test
     void deletingADomainCascadesInTheDatabase() {
         Domain domain = newDomain();
-        results.save(new CheckResult(domain, Instant.now(), CheckStatus.OK, notAfter, "CA", "CN=example.com", null));
-        alerts.save(new AlertSent(domain, notAfter, 30, Instant.now()));
+        CheckResult result = results.save(new CheckResult(domain, Instant.now(), CheckStatus.OK, notAfter, "CA", "CN=example.com", null));
+        AlertSent alert = alerts.save(new AlertSent(domain, notAfter, 30, Instant.now()));
         em.flush();
         em.clear(); // no managed children may reference the domain when it is removed
 
@@ -74,7 +74,7 @@ class SchemaMappingTest extends PostgresIntegrationTest {
         em.flush();
         em.clear();
 
-        assertThat(results.count()).isZero();
-        assertThat(alerts.count()).isZero();
+        assertThat(results.findById(result.getId())).isEmpty();
+        assertThat(alerts.findById(alert.getId())).isEmpty();
     }
 }
