@@ -1,0 +1,13 @@
+spring:
+  application:
+    name: cert-watcher
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/certwatcher}
+    username: ${DB_USERNAME:certwatcher}
+    password: ${DB_PASSWORD:certwatcher}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
