@@ -3,7 +3,7 @@
 Monitors the TLS certificates of domains you care about and emails you **30, 14 and 7 days** before they expire.
 A daily job checks every domain, results are stored in Postgres, and a React + TypeScript dashboard shows the status.
 
-![CI](https://github.com/OWNER/REPO/actions/workflows/ci.yml/badge.svg) <!-- replace OWNER/REPO after pushing -->
+![CI](https://github.com/abhishekharis/certificate-watcher/actions/workflows/ci.yml/badge.svg)
 
 ## What it does
 
@@ -112,7 +112,7 @@ the next run. EXPIRED and UNREACHABLE results show on the dashboard but don't se
 
 ## Tests
 
-About 100 tests: unit tests (JUnit 5, Mockito, AssertJ), JPA/MVC integration tests on a real Postgres via
+About 100 tests (86 backend, 12 frontend): unit tests (JUnit 5, Mockito, AssertJ), JPA/MVC integration tests on a real Postgres via
 Testcontainers, a TLS fetcher test against an in-process TLS server with self-signed and expired certificates
 (BouncyCastle), a real SMTP test against Mailpit, the N+1 statement-count test, a full end-to-end flow, and Vitest +
 React Testing Library on the frontend.
