@@ -1,0 +1,14 @@
+# Production profile (AWS). Deliberately contains NO default secrets: everything sensitive comes from the environment,
+# which the EC2 deploy script fills from SSM Parameter Store. A missing value stops the application at startup.
+#
+# Also read from the environment through Spring's relaxed binding:
+#   APP_JWT_SECRET (>= 32 bytes), APP_ADMIN_EMAIL, APP_ADMIN_PASSWORD, APP_ORIGIN_VERIFY_SECRET, AWS_REGION
+spring:
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+
+app:
+  alert:
+    from: ${APP_ALERT_FROM}
