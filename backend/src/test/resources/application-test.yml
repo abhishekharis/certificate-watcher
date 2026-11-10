@@ -8,6 +8,9 @@ app:
   check:
     catch-up-enabled: false
 spring:
+  mail:
+    host: localhost
+    port: 1 # nothing listens here: tests that don't care about email fail fast instead of sending
   jpa:
     properties:
       hibernate:

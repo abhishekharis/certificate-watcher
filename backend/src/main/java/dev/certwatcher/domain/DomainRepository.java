@@ -40,4 +40,7 @@ public interface DomainRepository extends JpaRepository<Domain, Long> {
             """,
             countQuery = "select count(d) from Domain d where d.user.id = :userId")
     Page<DomainRow> findDashboardRows(@Param("userId") long userId, Pageable pageable);
+
+    @Query("select u.email from Domain d join d.user u where d.id = :domainId")
+    Optional<String> findOwnerEmail(@Param("domainId") long domainId);
 }

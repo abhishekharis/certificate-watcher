@@ -1,5 +1,6 @@
 package dev.certwatcher.check;
 
+import dev.certwatcher.alert.AlertEvaluator;
 import dev.certwatcher.domain.Domain;
 import dev.certwatcher.domain.DomainRepository;
 import dev.certwatcher.domain.ResolvedTarget;
@@ -24,15 +25,18 @@ public class CheckService {
     private final CheckResultRepository results;
     private final TargetValidator validator;
     private final CertificateFetcher fetcher;
+    private final AlertEvaluator alertEvaluator;
     private final Clock clock;
     private final TransactionTemplate tx;
 
     public CheckService(DomainRepository domains, CheckResultRepository results, TargetValidator validator,
-                        CertificateFetcher fetcher, Clock clock, PlatformTransactionManager txManager) {
+                        CertificateFetcher fetcher, AlertEvaluator alertEvaluator, Clock clock,
+                        PlatformTransactionManager txManager) {
         this.domains = domains;
         this.results = results;
         this.validator = validator;
         this.fetcher = fetcher;
+        this.alertEvaluator = alertEvaluator;
         this.clock = clock;
         this.tx = new TransactionTemplate(txManager);
     }
@@ -70,8 +74,9 @@ public class CheckService {
         String finalIssuer = issuer;
         String finalSubject = subject;
         String finalError = error;
+        Optional<CheckResult> saved;
         try {
-            return tx.execute(s -> {
+            saved = tx.execute(s -> {
                 if (!domains.existsById(domainId)) {
                     return Optional.<CheckResult>empty();
                 }
@@ -82,6 +87,8 @@ public class CheckService {
             log.debug("Domain {} was deleted during its check; result dropped", domainId);
             return Optional.empty();
         }
+        saved.ifPresent(result -> alertEvaluator.evaluate(domainId, result));
+        return saved;
     }
 
     private static String truncate(String message) {
