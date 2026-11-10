@@ -1,0 +1,18 @@
+app:
+  admin:
+    email: admin@example.com
+    password: admin-password-123
+  jwt:
+    secret: test-secret-test-secret-test-secret-1234
+    ttl: PT1H
+  check:
+    catch-up-enabled: false
+    cron: "-" # disabled in tests; DailyCheckJob.run() is called directly
+spring:
+  mail:
+    host: localhost
+    port: 1 # nothing listens here: tests that don't care about email fail fast instead of sending
+  jpa:
+    properties:
+      hibernate:
+        generate_statistics: true
