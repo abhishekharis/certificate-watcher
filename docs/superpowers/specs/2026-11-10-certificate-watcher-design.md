@@ -136,13 +136,14 @@ Vite, React, TypeScript in strict mode, React Router, TanStack Query. Hand-writt
 
 ## 10. AWS deployment
 
-- Network and data: RDS Postgres 16 on `db.t4g.micro`, private, single-AZ, reachable only from the EC2 security group. EC2 is `t3.small`.
+- Network and data: RDS Postgres 16 on `db.t4g.micro`, private, single-AZ, reachable only from the EC2 security group. EC2 is `t3.micro` if the console marks it free-tier eligible in the chosen region (otherwise `t3.small`). With 1 GB of memory, the container sets a JVM heap limit (for example `-Xmx512m`) and the fit is verified during deploy.
 - Entry: private S3 bucket behind CloudFront with Origin Access Control; CloudFront routes `/api/*` to EC2 on the default `*.cloudfront.net` URL.
 - Origin protection: the EC2 security group allows only CloudFront's managed prefix list, and the backend verifies a secret `X-Origin-Verify` header.
 - Known limit: CloudFront to EC2 is plain HTTP within AWS because a public certificate requires a domain. A custom domain with ACM is the documented fix.
 - Secrets: SSM Parameter Store SecureStrings (JWT secret, DB password). The EC2 instance role has least-privilege access to SSM and SES.
 - Email: SES in sandbox mode with the admin address verified; the SES-SDK `AlertSender` uses the instance role, so no SMTP credentials are stored.
-- Cost: roughly $25 to $35 a month outside the free tier. `infra/README` includes a teardown checklist.
+- Cost: the author checks the account's free-tier status first (Billing, then Free Tier). Accounts created on or after 2025-07-15 get a free plan with credits for up to 6 months; older accounts get the 12-month allowance. Credit amounts reported by third-party sources vary ($100 to $200), so they are verified in the console. S3, CloudFront, SES, SSM and GitHub Actions cost little or nothing at this scale; EC2 and RDS are the main cost once credits end (roughly $25 to $35 a month, an unverified estimate). `infra/README` includes a teardown checklist.
+- First AWS step: create a billing budget with an email alert at $5, before creating any other resource.
 - Resource creation happens only after the author approves the exact commands.
 
 ## 11. CI/CD (GitHub Actions)
@@ -177,7 +178,7 @@ The work is split into two implementation plans so that a working, tested MVP ex
 Done when: `docker compose up` runs the full stack locally, all tests pass in CI, and the README explains the design.
 
 ### Plan 2: AWS deployment (about 2.5 h)
-8. AWS resources (VPC rules, RDS, EC2, S3, CloudFront, SSM, SES), created only after approval of the exact commands: 1.5 h
+8. Billing alert and free-tier check, then AWS resources (VPC rules, RDS, EC2, S3, CloudFront, SSM, SES), created only after approval of the exact commands: 1.5 h
 9. SES `AlertSender` implementation and `aws` profile: 0.5 h
 10. CD workflow (OIDC, ECR, SSM Run Command, S3 sync, invalidation): 0.5 h
 
