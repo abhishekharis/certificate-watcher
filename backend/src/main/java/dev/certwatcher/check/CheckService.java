@@ -1,0 +1,90 @@
+package dev.certwatcher.check;
+
+import dev.certwatcher.domain.Domain;
+import dev.certwatcher.domain.DomainRepository;
+import dev.certwatcher.domain.ResolvedTarget;
+import dev.certwatcher.domain.TargetValidator;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+@Service
+public class CheckService {
+
+    private static final Logger log = LoggerFactory.getLogger(CheckService.class);
+    private static final int MAX_ERROR_LENGTH = 1000;
+
+    private final DomainRepository domains;
+    private final CheckResultRepository results;
+    private final TargetValidator validator;
+    private final CertificateFetcher fetcher;
+    private final Clock clock;
+    private final TransactionTemplate tx;
+
+    public CheckService(DomainRepository domains, CheckResultRepository results, TargetValidator validator,
+                        CertificateFetcher fetcher, Clock clock, PlatformTransactionManager txManager) {
+        this.domains = domains;
+        this.results = results;
+        this.validator = validator;
+        this.fetcher = fetcher;
+        this.clock = clock;
+        this.tx = new TransactionTemplate(txManager);
+    }
+
+    /**
+     * Checks one domain. The network call runs with no transaction open; only the final save is transactional.
+     * Returns empty if the domain no longer exists (e.g. deleted while the check was in flight).
+     */
+    public Optional<CheckResult> check(long domainId) {
+        Optional<Domain> found = domains.findById(domainId);
+        if (found.isEmpty()) {
+            return Optional.empty();
+        }
+        Domain domain = found.get();
+
+        CheckStatus status;
+        Instant notAfter = null;
+        String issuer = null;
+        String subject = null;
+        String error = null;
+        try {
+            ResolvedTarget target = validator.validate(domain.getHostname(), domain.getPort());
+            CertificateInfo info = fetcher.fetch(target);
+            notAfter = info.notAfter();
+            issuer = info.issuer();
+            subject = info.subject();
+            status = StatusRule.statusFor(notAfter, clock);
+        } catch (CertificateFetchException | RuntimeException e) { // RuntimeException includes InvalidTargetException
+            status = CheckStatus.UNREACHABLE;
+            error = truncate(e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+        }
+
+        CheckStatus finalStatus = status;
+        Instant finalNotAfter = notAfter;
+        String finalIssuer = issuer;
+        String finalSubject = subject;
+        String finalError = error;
+        try {
+            return tx.execute(s -> {
+                if (!domains.existsById(domainId)) {
+                    return Optional.<CheckResult>empty();
+                }
+                return Optional.of(results.save(new CheckResult(domains.getReferenceById(domainId), clock.instant(),
+                        finalStatus, finalNotAfter, finalIssuer, finalSubject, finalError)));
+            });
+        } catch (DataIntegrityViolationException e) {
+            log.debug("Domain {} was deleted during its check; result dropped", domainId);
+            return Optional.empty();
+        }
+    }
+
+    private static String truncate(String message) {
+        return message.length() <= MAX_ERROR_LENGTH ? message : message.substring(0, MAX_ERROR_LENGTH);
+    }
+}
