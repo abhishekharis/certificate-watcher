@@ -1,11 +1,11 @@
 # Certificate Expiry Watcher — Design Spec
 
 Date: 2026-11-10
-Status: Draft for review
+Status: Draft for review (revised after self-review: check-on-add, PENDING status, port restriction, startup catch-up, two-plan split)
 
 ## 1. Purpose and success criteria
 
-A portfolio project (budget: about 10 hours for the MVP) that closes skill gaps for a Java/Spring Boot, AI-enabled role. It monitors the TLS certificates of domains the admin cares about and emails warnings 30, 14 and 7 days before expiry.
+A portfolio project (target: about 10 hours for the MVP; a guideline to aim for, not a hard limit) that closes skill gaps for a Java/Spring Boot, AI-enabled role. It monitors the TLS certificates of domains the admin cares about and emails warnings 30, 14 and 7 days before expiry.
 
 Skills it must demonstrate: Spring Boot, real Java (collections, streams, exceptions, Maven), Spring Data JPA/Hibernate on Postgres (relationships, transactions, N+1), JUnit and Mockito, Spring Security with JWT, TypeScript in React, and deploying on AWS (EC2, RDS, S3, CloudFront, SES, SSM), plus GitHub Actions CI/CD.
 
@@ -57,7 +57,7 @@ Only two interfaces exist as seams: `CertificateFetcher` and `AlertSender`. Ever
 
 - `users(id, email, password_hash, created_at)`. One admin is seeded from environment variables.
 - `domains(id, user_id -> users, hostname, port default 443, created_at)`, unique on `(user_id, hostname, port)`.
-- `check_results(id, domain_id -> domains, checked_at, status, not_after, issuer, subject, error_message)`. Status is OK, EXPIRING, EXPIRED or UNREACHABLE.
+- `check_results(id, domain_id -> domains, checked_at, status, not_after, issuer, subject, error_message)`. Status is OK, EXPIRING, EXPIRED or UNREACHABLE. (PENDING is derived: a domain with no result row.)
 - `alerts_sent(id, domain_id -> domains, cert_not_after, threshold_days, sent_at)`, unique on `(domain_id, cert_not_after, threshold_days)`. The unique key guarantees dedup and resets naturally when a certificate is renewed.
 - Indexes: `domains(user_id)`, `check_results(domain_id, checked_at DESC)`.
 - Foreign keys use `ON DELETE CASCADE`.
@@ -87,15 +87,19 @@ Build the naive version first (one query for domains, one per domain for the lat
 ### SSRF guard
 - Resolves the hostname once and rejects loopback, private, link-local (including `169.254.169.254`, the AWS metadata endpoint) and wildcard addresses.
 - Connects to the resolved IP while sending the original hostname as SNI, closing the DNS-rebinding gap.
+- Port restriction: only ports in an allowlist (default 443; configurable, e.g. 443, 8443) are accepted, so the app cannot be used to probe arbitrary ports on public hosts.
+- Cap: at most 50 domains per user (configurable); exceeding it returns a 422 problem detail.
 - Runs when a domain is added and again at every check.
 
 ### Status rule
-Days remaining below 0 is EXPIRED; 30 or fewer is EXPIRING; otherwise OK.
+Days remaining below 0 is EXPIRED; 30 or fewer is EXPIRING; otherwise OK. A domain with no result yet is PENDING (dashboard only; not stored as a `check_results` row).
 
 ### Scheduler
 - Daily `@Scheduled` cron at 06:00 UTC loads all domains and checks them concurrently on virtual threads, capped at about 10 at once. One failure never stops the others.
 - Per domain: fetch (no transaction), save `CheckResult` (short transaction), evaluate alerts.
 - Single-instance deployment, so no distributed lock is needed (ShedLock is the documented upgrade path).
+- Check on add: `POST /domains` saves the domain, then triggers an asynchronous check (after the transaction commits) so the dashboard gets a real status within seconds instead of waiting for the next daily run. The dashboard shows PENDING until the first result arrives.
+- Startup catch-up: when the application is ready, any domain with no result in the last 24 hours is checked, so a restart at 06:00 does not skip a day.
 
 ## 6. Alert rules
 
@@ -108,7 +112,7 @@ Days remaining below 0 is EXPIRED; 30 or fewer is EXPIRING; otherwise OK.
 
 - `POST /auth/login`: public; email and password in, JWT out.
 - `GET /domains?page=&size=`: each domain with latest status, days remaining, expiry date, issuer, last-checked time (the dashboard query).
-- `POST /domains`: hostname and optional port; validated, SSRF-guarded.
+- `POST /domains`: hostname and optional port; validated (port allowlist, per-user cap), SSRF-guarded; triggers an asynchronous first check.
 - `DELETE /domains/{id}`.
 - `POST /domains/{id}/check`: optional "check now".
 - `/actuator/health`: public, used by the deploy.
@@ -157,18 +161,29 @@ Vite, React, TypeScript in strict mode, React Router, TanStack Query. Hand-writt
 - Integration: one `@SpringBootTest` end-to-end flow (login, add a domain, run a check with a fake fetcher, assert the alert).
 - Frontend: Vitest and React Testing Library.
 
-## 13. Build order and time budget (about 10 hours)
+## 13. Build order and time target (about 10 hours, a guideline)
 
-1. Scaffold, Flyway, entities, Testcontainers: 1 h
+The work is split into two implementation plans so that a working, tested MVP exists before any AWS work begins.
+
+### Plan 1: Application and CI (about 7.5 h)
+1. Scaffold, pinned Spring Boot version supporting Java 25, Flyway, entities, Testcontainers: 1 h
 2. Auth: 1 h
-3. Domain CRUD and SSRF guard: 1.25 h
-4. Fetcher, checks, dashboard query: 1.5 h
-5. Scheduler and alerts with Mailpit: 1.25 h
-6. Frontend: 1.75 h
-7. CI: 0.5 h
-8. AWS deploy: 2 h
+3. Domain CRUD, SSRF guard, port allowlist and cap: 1.25 h
+4. Fetcher, checks, check-on-add, startup catch-up, dashboard query: 1.75 h
+5. Scheduler and alerts with Mailpit: 1 h
+6. Frontend (including PENDING status): 1.75 h
+7. CI (GitHub Actions, tests only): 0.5 h
 
-Checkpoint at hour 7.5: if backend and frontend are not green locally, cut "check now" and polish first, and fall back to a single-EC2 Docker Compose deploy before attempting the full layout.
+Done when: `docker compose up` runs the full stack locally, all tests pass in CI, and the README explains the design.
+
+### Plan 2: AWS deployment (about 2.5 h)
+8. AWS resources (VPC rules, RDS, EC2, S3, CloudFront, SSM, SES), created only after approval of the exact commands: 1.5 h
+9. SES `AlertSender` implementation and `aws` profile: 0.5 h
+10. CD workflow (OIDC, ECR, SSM Run Command, S3 sync, invalidation): 0.5 h
+
+Fallback: if the full layout runs long, deploy a single EC2 with Docker Compose first and move to RDS and S3 afterwards.
+
+The total (about 10 h) is a target. If a step overruns, extend it rather than cut quality; the first things to cut are "check now" and non-essential polish.
 
 ## 14. Resolved decisions
 
