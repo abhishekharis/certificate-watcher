@@ -1,0 +1,14 @@
+app:
+  admin:
+    email: admin@example.com
+    password: admin-password-123
+  jwt:
+    secret: test-secret-test-secret-test-secret-1234
+    ttl: PT1H
+  check:
+    catch-up-enabled: false
+spring:
+  jpa:
+    properties:
+      hibernate:
+        generate_statistics: true

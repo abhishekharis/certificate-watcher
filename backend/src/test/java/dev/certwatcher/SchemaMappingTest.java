@@ -33,7 +33,7 @@ class SchemaMappingTest extends PostgresIntegrationTest {
     private final Instant notAfter = Instant.now().plus(20, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MICROS);
 
     private Domain newDomain() {
-        User user = users.save(new User("admin@example.com", "hash"));
+        User user = users.save(new User("schema@example.com", "hash"));
         return domains.save(new Domain(user, "example.com", 443));
     }
 
