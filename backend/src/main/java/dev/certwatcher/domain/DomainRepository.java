@@ -1,6 +1,8 @@
 package dev.certwatcher.domain;
 
 import java.time.Instant;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -23,4 +25,6 @@ public interface DomainRepository extends JpaRepository<Domain, Long> {
             where not exists (select 1 from CheckResult r where r.domain = d and r.checkedAt > :since)
             """)
     List<Long> findIdsWithoutResultSince(@Param("since") Instant since);
+
+    Page<Domain> findByUserIdOrderByHostname(long userId, Pageable pageable);
 }
