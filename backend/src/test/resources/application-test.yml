@@ -7,6 +7,7 @@ app:
     ttl: PT1H
   check:
     catch-up-enabled: false
+    cron: "-" # disabled in tests; DailyCheckJob.run() is called directly
 spring:
   mail:
     host: localhost
