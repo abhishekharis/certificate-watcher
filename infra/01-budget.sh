@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# FIRST resource to create: a $5/month budget that emails an alert at 80% actual and 100% forecast.
+. "$(dirname "$0")/lib.sh"
+need ACCOUNT_ID
+
+if exists budgets describe-budget --account-id "$ACCOUNT_ID" --budget-name "$PROJECT-monthly"; then
+  log "budget $PROJECT-monthly already exists"; exit 0
+fi
+cat > "$WORK_DIR/budget.json" <<JSON
+{
+  "BudgetName": "$PROJECT-monthly",
+  "BudgetLimit": { "Amount": "5", "Unit": "USD" },
+  "TimeUnit": "MONTHLY",
+  "BudgetType": "COST"
+}
+JSON
+cat > "$WORK_DIR/notifications.json" <<JSON
+[
+  { "Notification": { "NotificationType": "ACTUAL", "ComparisonOperator": "GREATER_THAN", "Threshold": 80, "ThresholdType": "PERCENTAGE" },
+    "Subscribers": [ { "SubscriptionType": "EMAIL", "Address": "$BUDGET_EMAIL" } ] },
+  { "Notification": { "NotificationType": "FORECASTED", "ComparisonOperator": "GREATER_THAN", "Threshold": 100, "ThresholdType": "PERCENTAGE" },
+    "Subscribers": [ { "SubscriptionType": "EMAIL", "Address": "$BUDGET_EMAIL" } ] }
+]
+JSON
+dump "$WORK_DIR/budget.json"
+run aws budgets create-budget --account-id "$ACCOUNT_ID" \
+  --budget "file://$WORK_DIR/budget.json" --notifications-with-subscribers "file://$WORK_DIR/notifications.json"

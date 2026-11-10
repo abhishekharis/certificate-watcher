@@ -5,3 +5,5 @@ dist/
 .env
 .idea/
 *.iml
+infra/config.env
+infra/.state.env
