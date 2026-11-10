@@ -1,0 +1,97 @@
+name: Deploy
+
+# Every push to main: run CI, then deploy backend (ECR image + SSM Run Command) and frontend (S3 + CloudFront).
+# Authenticates to AWS with GitHub OIDC; no AWS keys are stored in GitHub. The role (infra/07-github-oidc.sh) can
+# only be assumed by this repository's main branch. Values below are repository VARIABLES (not secrets).
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write   # required to request the OIDC token
+      contents: read
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      ECR_REPO_URI: ${{ vars.ECR_REPO_URI }}
+      INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+      S3_BUCKET: ${{ vars.S3_BUCKET }}
+      CF_DISTRIBUTION_ID: ${{ vars.CF_DISTRIBUTION_ID }}
+      CF_DOMAIN: ${{ vars.CF_DOMAIN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push the backend image
+        run: |
+          docker build -t "$ECR_REPO_URI:$GITHUB_SHA" backend
+          docker push "$ECR_REPO_URI:$GITHUB_SHA"
+
+      - name: Deploy the backend (SSM Run Command; the script health-gates and rolls back)
+        run: |
+          COMMAND_ID="$(aws ssm send-command --instance-ids "$INSTANCE_ID" --document-name AWS-RunShellScript \
+            --comment "deploy ${GITHUB_SHA::7}" \
+            --parameters "commands=[\"/opt/certwatcher/run-backend.sh $GITHUB_SHA\"]" \
+            --query Command.CommandId --output text)"
+          STATUS=Pending
+          for _ in $(seq 1 72); do   # up to 6 minutes: image pull + 120 s health gate
+            STATUS="$(aws ssm get-command-invocation --command-id "$COMMAND_ID" --instance-id "$INSTANCE_ID" \
+              --query Status --output text 2>/dev/null || echo Pending)"
+            case "$STATUS" in Success|Failed|Cancelled|TimedOut) break ;; esac
+            sleep 5
+          done
+          if [ "$STATUS" != Success ]; then
+            echo "Backend deploy ended with status: $STATUS" >&2
+            aws ssm get-command-invocation --command-id "$COMMAND_ID" --instance-id "$INSTANCE_ID" \
+              --query '[StandardOutputContent,StandardErrorContent]' --output text >&2 || true
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build the frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Publish the frontend and invalidate CloudFront
+        run: |
+          aws s3 sync frontend/dist "s3://$S3_BUCKET" --delete
+          aws cloudfront create-invalidation --distribution-id "$CF_DISTRIBUTION_ID" --paths '/*'
+
+      - name: Smoke test the live site
+        run: |
+          check() {   # retry: the invalidation and the first requests can take a minute
+            for _ in $(seq 1 12); do
+              if curl -fsS "https://$CF_DOMAIN$1" | grep -q "$2"; then return 0; fi
+              sleep 10
+            done
+            echo "Smoke check failed: $1 did not contain $2" >&2
+            return 1
+          }
+          check /actuator/health '"status":"UP"'
+          check / 'Certificate Watcher'
