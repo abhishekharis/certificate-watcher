@@ -43,7 +43,7 @@ else
   # Use the newest 16.x that RDS offers (a bare "16" is not always accepted as a full version).
   PG_VERSION="$(aws_read rds describe-db-engine-versions --engine postgres \
     --query "DBEngineVersions[?starts_with(to_string(EngineVersion), '16.')].EngineVersion" --output text 2>/dev/null \
-    | tr '\t' '\n' | sort -V | tail -1)"
+    | tr '\t' '\n' | sort -V | tail -1)" || true
   PG_VERSION="${PG_VERSION:-16}"
   run aws rds create-db-instance --db-instance-identifier "$PROJECT-db" \
     --engine postgres --engine-version "$PG_VERSION" --db-instance-class db.t4g.micro \
