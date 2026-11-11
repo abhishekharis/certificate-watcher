@@ -10,7 +10,12 @@ put_secret() { # put_secret <name> <generator-command...>
   run aws ssm put-parameter --name "/$PROJECT/$name" --type SecureString --value "file://$WORK_DIR/$name.value"
   log "stored /$PROJECT/$name"
   if [ "$name" = admin-password ] && ! dry; then
-    printf '\n*** Admin password (shown ONCE, store it in a password manager): %s\n\n' "$(cat "$WORK_DIR/$name.value")" >&2
+    if [ -n "${SHOW_ADMIN_PASSWORD:-}" ]; then
+      printf '\n*** Admin password (shown ONCE, store it in a password manager): %s\n\n' "$(cat "$WORK_DIR/$name.value")" >&2
+    else
+      log "admin password not printed. Read it yourself with:"
+      log "  aws ssm get-parameter --name /$PROJECT/admin-password --with-decryption --query Parameter.Value --output text"
+    fi
   fi
 }
 
