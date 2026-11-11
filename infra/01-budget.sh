@@ -23,5 +23,6 @@ cat > "$WORK_DIR/notifications.json" <<JSON
 ]
 JSON
 dump "$WORK_DIR/budget.json"
+dump "$WORK_DIR/notifications.json"
 run aws budgets create-budget --account-id "$ACCOUNT_ID" \
   --budget "file://$WORK_DIR/budget.json" --notifications-with-subscribers "file://$WORK_DIR/notifications.json"

@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The Journey of One Domain</title><link rel="stylesheet" href="../assets/style.css"></head>
+<body><main>
+<p class="nav">Lesson 1 · <a href="../reference/glossary.html">Glossary</a></p>
+<h1>The journey of one domain</h1>
+<p class="sub">From "I add example.com" to "I get a warning email": what each part of the app does, in order.</p>
+
+<h2>1. The map</h2>
+<p>The app has four big parts. Think of it as a small office: a <b>front desk</b> (the page you see), a <b>back office</b> that does all the work, a <b>filing cabinet</b> that remembers everything, and a <b>mail room</b> that sends warnings.</p>
+
+<figure>
+<svg viewBox="0 0 720 450" width="100%" role="img" aria-label="Architecture diagram">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g stroke="currentColor" color="#6b6a64" fill="none" stroke-width="1.5">
+<rect x="10" y="175" width="120" height="80" rx="8"/>
+<rect x="160" y="175" width="120" height="80" rx="8"/>
+<rect x="310" y="20" width="250" height="410" rx="10" stroke-dasharray="5 4"/>
+<rect x="330" y="55" width="210" height="52" rx="6"/>
+<rect x="330" y="122" width="210" height="52" rx="6"/>
+<rect x="330" y="189" width="210" height="52" rx="6"/>
+<rect x="330" y="256" width="210" height="52" rx="6"/>
+<rect x="330" y="323" width="210" height="52" rx="6"/>
+<rect x="595" y="40" width="115" height="80" rx="8"/>
+<rect x="595" y="185" width="115" height="80" rx="8"/>
+<rect x="595" y="330" width="115" height="80" rx="8"/>
+<line x1="130" y1="215" x2="158" y2="215" marker-end="url(#a)"/>
+<line x1="280" y1="215" x2="308" y2="215" marker-end="url(#a)"/>
+<line x1="560" y1="80" x2="593" y2="80" marker-end="url(#a)"/>
+<line x1="540" y1="215" x2="593" y2="225" marker-end="url(#a)"/>
+<line x1="540" y1="282" x2="593" y2="365" marker-end="url(#a)"/>
+</g>
+<g text-anchor="middle" font-size="13">
+<text x="70" y="208" font-weight="600">Browser</text><text x="70" y="226">React dashboard</text>
+<text x="220" y="208" font-weight="600">Front door</text><text x="220" y="226">nginx / CloudFront</text>
+<text x="435" y="16" font-weight="600">Backend (Spring Boot)</text>
+<text x="435" y="78" font-weight="600">Security</text><text x="435" y="95" font-size="11">who are you?</text>
+<text x="435" y="145" font-weight="600">Domain manager</text><text x="435" y="162" font-size="11">add / list / delete</text>
+<text x="435" y="212" font-weight="600">Check engine</text><text x="435" y="229" font-size="11">reads certificates</text>
+<text x="435" y="279" font-weight="600">Alert engine</text><text x="435" y="296" font-size="11">should we email?</text>
+<text x="435" y="346" font-weight="600">Scheduler</text><text x="435" y="363" font-size="11">daily 06:00 UTC</text>
+<text x="652" y="76" font-weight="600">Database</text><text x="652" y="94" font-size="11">Postgres</text>
+<text x="652" y="221" font-weight="600">Website</text><text x="652" y="239" font-size="11">being monitored</text>
+<text x="652" y="366" font-weight="600">Email</text><text x="652" y="384" font-size="11">Mailpit / SES</text>
+</g></svg>
+<figcaption>The Check engine and Alert engine both use the Database; only the Check engine talks to the monitored website.</figcaption></figure>
+
+<table>
+<tr><th>Part</th><th>Its one job</th><th>In the code</th></tr>
+<tr><td>Browser + dashboard</td><td>Show the table, collect what you type, ask the backend for data</td><td><code>frontend/src</code></td></tr>
+<tr><td>Front door</td><td>Hand the page to the browser and pass data requests on to the backend</td><td><code>nginx.conf</code> locally; CloudFront in AWS (planned)</td></tr>
+<tr><td>Security</td><td>Check you are logged in before anything else happens</td><td><code>auth/</code></td></tr>
+<tr><td>Domain manager</td><td>Validate and store domains; list them for the dashboard</td><td><code>domain/</code></td></tr>
+<tr><td>Check engine</td><td>Connect to a website, read its certificate, record the result</td><td><code>check/</code></td></tr>
+<tr><td>Alert engine</td><td>Decide whether a result deserves an email, and never repeat one</td><td><code>alert/</code></td></tr>
+<tr><td>Scheduler</td><td>Start the daily run, and catch up after a restart</td><td><code>DailyCheckJob</code>, <code>StartupCatchUp</code></td></tr>
+<tr><td>Database</td><td>Remember users, domains, every check, and every alert already sent</td><td>Postgres, schema in <code>db/migration</code></td></tr>
+</table>
+
+<div class="term"><b>Backend</b>: the program running on a server that holds all the real logic. The browser never decides anything important; it only asks the backend.</div>
+<div class="term"><b>Database</b>: organised storage that survives restarts, like a set of spreadsheets the backend reads and writes.</div>
+
+<h2>2. The journey, step by step</h2>
+
+<div class="step"><div class="num">1</div><div>
+<div class="who">Security · Browser</div>
+<h3 style="margin-top:0">You sign in</h3>
+Your email and password go to the backend. If they match, it hands back a <b>token</b> that is good for one hour. The browser attaches it to every later request, like a wristband at an event.
+<div class="term"><b>Token (JWT)</b>: a short signed text string that says "this is user 1, valid until 3pm". The signature means nobody can forge or alter it, so the backend doesn't have to remember your login.</div>
+</div></div>
+
+<div class="step"><div class="num">2</div><div>
+<div class="who">Browser → Front door → Domain manager</div>
+<h3 style="margin-top:0">You add "example.com"</h3>
+The dashboard sends the name to the backend. Before saving, the Domain manager checks the name is safe: it must be a real web name (not a number like 10.0.0.5), on port 443, and the address it points to must be a public one.
+<div class="term"><b>Why the safety check (SSRF)</b>: you are asking the server to connect somewhere. Without checks, someone could point it at the company's private internal machines and read things they shouldn't. The check blocks private, local and internal addresses.</div>
+<div class="term"><b>Port 443</b>: the standard "door number" for secure websites. A server has thousands of doors; 443 is the one HTTPS uses.</div>
+</div></div>
+
+<div class="step"><div class="num">3</div><div>
+<div class="who">Domain manager → Database</div>
+<h3 style="margin-top:0">It is saved, and you get an instant reply</h3>
+The domain is written to the database and the backend replies straight away with status <b>PENDING</b> (shown as "Checking…"). It does not wait for the certificate check. The check is started in the background once the save is fully finished.
+<div class="term"><b>Transaction</b>: a group of database changes that either all happen or none do. The app keeps these very short on purpose, and never holds one open while waiting on a slow website.</div>
+</div></div>
+
+<div class="step"><div class="num">4</div><div>
+<div class="who">Check engine → the website</div>
+<h3 style="margin-top:0">It reads the certificate</h3>
+This is the heart of the app:
+<ol>
+<li>Connect to the website's IP address on port 443 (give up after 5 seconds).</li>
+<li>Start the secure-connection "hello" and say which site you want.</li>
+<li>The server must show its certificate during this hello. The app reads the <b>expiry date</b>, <b>issuer</b> and <b>owner name</b>.</li>
+<li>Hang up. No web page is ever downloaded.</li>
+</ol>
+<div class="term"><b>TLS certificate</b>: a website's digital ID card. It proves the site is who it says, and it has an expiry date. When it expires, browsers show scary warnings and visitors leave.</div>
+<div class="term"><b>TLS handshake</b>: the opening exchange when two computers set up a secure connection. The certificate is shown during it, which is why the app can read it without asking for any page.</div>
+<div class="term"><b>SNI</b>: one server often hosts many sites. SNI is the app saying "I'm here for example.com" so it shows the right certificate.</div>
+<div class="term"><b>Why it trusts every certificate here</b>: it only reads the ID card and sends no data, and it must still work for expired or fake ones, because those are exactly what it reports.</div>
+Then it works out <b>days left</b> and a status: past expiry = EXPIRED; 0–30 days = EXPIRING; more = OK. If it couldn't connect, the status is UNREACHABLE. The result is saved as a new row in the database; old results are kept, not overwritten.
+</div></div>
+
+<div class="step"><div class="num">5</div><div>
+<div class="who">Alert engine → Database → Email</div>
+<h3 style="margin-top:0">It decides whether to email you</h3>
+After each saved result, the Alert engine asks: have we crossed the 30, 14 or 7-day mark for this certificate, and have we not already warned about it? If yes, it sends <b>one</b> email for the most urgent mark. Only <em>after</em> the email really goes out does it write "sent" notes in the database. If sending fails, no note is written, so the next run tries again. If you renew the certificate, its expiry date changes and the warnings start fresh.
+</div></div>
+
+<div class="step"><div class="num">6</div><div>
+<div class="who">Scheduler → Check engine</div>
+<h3 style="margin-top:0">Every day, it repeats for all domains</h3>
+At 06:00 UTC the Scheduler starts checks for every domain, up to 10 at the same time. When the app restarts, it also checks anything not checked in the last 24 hours, so a restart can't skip a day. Each check follows steps 4 and 5.
+<div class="term"><b>Cron</b>: a standard way to write "run this at this time of day". The app's schedule is a cron setting.</div>
+</div></div>
+
+<div class="step"><div class="num">7</div><div>
+<div class="who">Browser → Domain manager → Database</div>
+<h3 style="margin-top:0">The dashboard shows the result</h3>
+While any domain is PENDING, the dashboard asks again every 10 seconds, so "Checking…" turns into a real status without you refreshing. Each time, the backend fetches every domain together with its latest result in a single database request, and recalculates days left at that moment so the number is never stale.
+</div></div>
+
+<h2>3. Where it runs</h2>
+<p><b>On your laptop:</b> four Docker containers (database, fake mailbox called Mailpit, backend, front door). <b>In AWS (planned, not created yet):</b> the page is served by S3 + CloudFront, the backend runs on an EC2 server, the database is RDS, and email goes out through SES. The code is the same; only where things live changes.</p>
+<div class="term"><b>Docker container</b>: a sealed box holding a program and everything it needs, so it runs the same on any computer.</div>
+<div class="term"><b>CloudFront / S3 / EC2 / RDS / SES</b>: Amazon's services for, in order: delivering pages worldwide, storing files, renting a server, hosting a database, and sending email.</div>
+
+<h2>4. Check yourself</h2>
+<p>Answer from memory; each gives instant feedback.</p>
+<div class="quiz" data-src="quizdata"></div>
+<script type="application/json" id="quizdata">[
+{"q":"Which part actually reads the certificate from a website?","options":["The React dashboard in your browser","The Postgres database storing the results","The Check engine inside the backend","The email service sending the warnings"],"answer":2,"why":"Only the Check engine connects to the monitored website; everything else works with what it saves."},
+{"q":"Why does a new domain first show Checking… status?","options":["The first check runs in the background","The database is slow saving new rows","The browser has not loaded the page","The certificate must be renewed first"],"answer":0,"why":"The backend replies at once with PENDING and starts the check after the save finishes, so you never wait on a slow website."},
+{"q":"When does the app record that an alert was sent?","options":["Right before the email is attempted","As soon as the check has finished","Once you open the dashboard page","Only after the email truly succeeded"],"answer":3,"why":"If the send fails nothing is recorded, so the next daily run retries instead of silently losing the warning."},
+{"q":"What stops someone pointing the app at internal machines?","options":["The login token expiring each hour","The safety check before saving a domain","The front door filtering every request","The daily schedule running at 06:00"],"answer":1,"why":"That is the SSRF guard in the Domain manager: it rejects IP addresses, odd ports and non-public addresses."}
+]</script>
+<script src="../assets/quiz.js"></script>
+
+<h2>5. Go deeper</h2>
+<p><b>Primary source:</b> the app's own documentation and code, which I checked line by line. Start with <a href="../../docs/AGENT-CONTEXT.md">docs/AGENT-CONTEXT.md</a>, then read the two files that matter most: <a href="../../backend/src/main/java/dev/certwatcher/check/TlsCertificateFetcher.java">TlsCertificateFetcher.java</a> (how the certificate is read) and <a href="../../backend/src/main/java/dev/certwatcher/check/CheckService.java">CheckService.java</a> (one full check). You don't need to understand the code; read the comments.</p>
+<p>Reference: <a href="../reference/glossary.html">Glossary</a> (every hard term above, in one place).</p>
+<div class="ask"><b>Ask me anything.</b> I'm your teacher here. If a step is fuzzy, tell me the step number and I'll explain it another way, show it live, or go deeper. Good next questions: "What happens if the website is down?", "What happens if I delete a domain mid-check?", "Show me a real check happening."</div>
+</main></body></html>

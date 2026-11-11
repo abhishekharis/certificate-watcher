@@ -1,0 +1,43 @@
+:root{--bg:#fbfaf7;--fg:#1d1d1b;--muted:#6b6a64;--line:#dedbd2;--accent:#1f5f8b;--ok:#2e7d4f;--bad:#b3402a;--card:#fff;--tint:#f1eee6}
+@media (prefers-color-scheme:dark){:root{--bg:#161614;--fg:#ecebe6;--muted:#a09f97;--line:#34332f;--accent:#7db4dd;--ok:#6cc790;--bad:#e8826c;--card:#1e1e1b;--tint:#23221f}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.65 Georgia,"Iowan Old Style",serif}
+main{max-width:760px;margin:0 auto;padding:40px 20px 80px}
+h1{font-size:2rem;line-height:1.2;margin:0 0 .3em}
+h2{font-size:1.35rem;margin:2.2em 0 .5em;border-top:1px solid var(--line);padding-top:1.1em}
+h3{font-size:1.05rem;margin:1.4em 0 .2em}
+.sub{color:var(--muted);margin:0 0 1.5em}
+a{color:var(--accent)}
+code{font:.88em ui-monospace,Menlo,monospace;background:var(--tint);padding:.1em .35em;border-radius:4px}
+table{width:100%;border-collapse:collapse;font-size:.93rem;margin:1em 0}
+th,td{text-align:left;padding:.55em .6em;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-family:system-ui,sans-serif;font-size:.78rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.step{display:grid;grid-template-columns:2.2rem 1fr;gap:.6rem;margin:1.4em 0}
+.num{width:2rem;height:2rem;border-radius:50%;background:var(--accent);color:var(--bg);display:grid;place-items:center;font:600 .95rem system-ui,sans-serif}
+.who{font:600 .78rem system-ui,sans-serif;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.term{background:var(--tint);border-left:3px solid var(--accent);padding:.6em .9em;margin:.8em 0;font-size:.93rem;border-radius:0 6px 6px 0}
+.term b{color:var(--accent)}
+figure{margin:1.5em 0}figcaption{color:var(--muted);font-size:.85rem;text-align:center}
+svg text{font-family:system-ui,sans-serif;fill:var(--fg)}
+.q{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:1em 1.1em;margin:1em 0}
+.q p{margin:.1em 0 .6em;font-weight:600}
+.q button{display:block;width:100%;text-align:left;font:inherit;font-size:.95rem;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:.5em .8em;margin:.35em 0;cursor:pointer}
+.q button:hover:not(:disabled){border-color:var(--accent)}
+.q button.right{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 15%,var(--bg))}
+.q button.wrong{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 15%,var(--bg))}
+.fb{font-size:.9rem;margin:.5em 0 0;color:var(--muted)}
+.nav{font-size:.9rem;color:var(--muted)}
+.ask{background:var(--tint);border-radius:8px;padding:.8em 1em;margin-top:2em;font-size:.95rem}
+@media print{body{background:#fff;color:#000}.q button{border-color:#999}}
+/* diagrams (rendered by assets/diagram.js) */
+.diagram svg{width:100%;height:auto;display:block}
+.diagram .node rect{fill:var(--card);stroke:var(--muted);stroke-width:1.4}
+.diagram .node.hot rect{stroke:var(--accent);stroke-width:2.2}
+.diagram .node.ext rect{stroke-dasharray:5 4;fill:var(--bg)}
+.diagram .node.store rect{fill:var(--tint)}
+.diagram .t{font:600 13px system-ui,sans-serif;text-anchor:middle}
+.diagram .s{font:11px system-ui,sans-serif;text-anchor:middle;fill:var(--muted)}
+.diagram .e{fill:none;stroke:var(--muted);stroke-width:1.5}
+.diagram .l{font:10.5px system-ui,sans-serif;text-anchor:middle;fill:var(--accent)}
+.diagram .arr{fill:var(--muted)}
+ul.what{padding-left:1.1em;font-size:.95rem}ul.what li{margin:.25em 0}
