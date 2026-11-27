@@ -3,6 +3,10 @@
 #
 # Also read from the environment through Spring's relaxed binding:
 #   APP_JWT_SECRET (>= 32 bytes), APP_ADMIN_EMAIL, APP_ADMIN_PASSWORD, APP_ORIGIN_VERIFY_SECRET, AWS_REGION
+server:
+  # Behind CloudFront the real client address arrives in X-Forwarded-For (the origin only accepts CloudFront traffic).
+  forward-headers-strategy: framework
+
 spring:
   datasource:
     url: ${DB_URL}

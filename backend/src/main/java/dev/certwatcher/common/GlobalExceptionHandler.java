@@ -1,10 +1,13 @@
 package dev.certwatcher.common;
 
+import dev.certwatcher.auth.TooManyAttemptsException;
 import dev.certwatcher.domain.DomainLimitExceededException;
 import dev.certwatcher.domain.DomainNotFoundException;
 import dev.certwatcher.domain.DuplicateDomainException;
 import dev.certwatcher.domain.InvalidTargetException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.ProblemDetail;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -36,5 +39,14 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(DomainNotFoundException.class)
     ProblemDetail notFound(DomainNotFoundException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
+    }
+
+    @ExceptionHandler(TooManyAttemptsException.class)
+    ResponseEntity<ProblemDetail> tooManyAttempts(TooManyAttemptsException e) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.TOO_MANY_REQUESTS,
+                "Too many failed login attempts. Try again later.");
+        long seconds = Math.max(1, e.getRetryAfter().toSeconds());
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(seconds)).body(problem);
     }
 }
