@@ -20,6 +20,8 @@ jobs:
 
   deploy:
     needs: ci
+    # Skip (not fail) when AWS has not been set up or has been torn down: no repository variable, no deploy.
+    if: ${{ vars.AWS_ROLE_ARN != '' }}
     runs-on: ubuntu-latest
     permissions:
       id-token: write   # required to request the OIDC token
