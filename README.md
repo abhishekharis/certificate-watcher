@@ -48,13 +48,14 @@ docker compose up --build
 | API directly | http://localhost:8080 |
 | Postgres | `localhost:5433` (user/password/db: `certwatcher`) |
 
-The `local` profile holds development-only credentials. Never expose it to the internet.
+These development-only credentials are set in `docker-compose.yml` (not in the application itself, which has no default secrets and refuses to start without them). Never expose this stack to the internet.
 
 ### Development mode
 
 ```bash
 docker compose up -d postgres mailpit          # dependencies only
-cd backend && ./mvnw spring-boot:run -Dspring-boot.run.profiles=local
+cd backend && APP_ADMIN_EMAIL=admin@example.com APP_ADMIN_PASSWORD=change-me-local \
+  APP_JWT_SECRET=local-dev-secret-change-me-at-least-32-bytes ./mvnw spring-boot:run
 cd frontend && npm install && npm run dev      # http://localhost:5173, /api proxied to :8080
 ```
 
