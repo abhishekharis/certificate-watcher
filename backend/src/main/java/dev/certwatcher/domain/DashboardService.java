@@ -28,7 +28,7 @@ public class DashboardService {
 
     DomainView toView(DomainRow row) {
         if (row.status() == null) {
-            return new DomainView(row.id(), row.hostname(), row.port(), "PENDING", null, null, null, null);
+            return new DomainView(row.id(), row.hostname(), row.port(), "PENDING", null, null, null, null, null);
         }
         Long days = row.notAfter() == null ? null : StatusRule.daysRemaining(row.notAfter(), clock);
         // The stored status is from check time. For a certificate we know the expiry of, recompute it now so the
@@ -37,6 +37,7 @@ public class DashboardService {
                 ? row.status().name()
                 : StatusRule.statusFor(row.notAfter(), clock).name();
         return new DomainView(row.id(), row.hostname(), row.port(), status, days,
-                row.notAfter(), row.issuer(), row.checkedAt());
+                row.notAfter(), row.issuer(), row.checkedAt(),
+                row.status() == CheckStatus.UNREACHABLE ? row.errorMessage() : null);
     }
 }

@@ -95,6 +95,24 @@ class DashboardQueryTest extends PostgresIntegrationTest {
     }
 
     @Test
+    void anUnreachableDomainCarriesTheReasonAndOthersDoNot() {
+        Domain down = domain(admin, "down.example.com");
+        results.save(new CheckResult(down, Instant.now(), CheckStatus.UNREACHABLE, null, null, null, "Connection refused"));
+        Domain fine = domain(admin, "fine.example.com");
+        result(fine, Instant.now(), CheckStatus.OK, Instant.now().plus(Duration.ofDays(90)));
+
+        var items = dashboard.list(admin.getId(), PageRequest.of(0, 10)).items();
+
+        assertThat(items).filteredOn(v -> v.hostname().equals("down.example.com"))
+                .singleElement().satisfies(v -> {
+                    assertThat(v.status()).isEqualTo("UNREACHABLE");
+                    assertThat(v.errorMessage()).isEqualTo("Connection refused");
+                });
+        assertThat(items).filteredOn(v -> v.hostname().equals("fine.example.com"))
+                .singleElement().satisfies(v -> assertThat(v.errorMessage()).isNull());
+    }
+
+    @Test
     void aDomainWithoutAnyResultIsPending() {
         domain(admin, "new.example.com");
 
