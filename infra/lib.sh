@@ -53,8 +53,12 @@ save_state() { # save_state KEY VALUE : persists across scripts (skipped in dry-
   { grep -v "^${key}=" "$STATE_FILE" || true; printf '%s=%q\n' "$key" "$value"; } > "$STATE_FILE.tmp"
   mv "$STATE_FILE.tmp" "$STATE_FILE"
 }
-confirm_name() { # confirm_name <resource-name> : typed confirmation for destructive steps (skipped in dry-run)
-  if dry; then return 0; fi
+soft() { # like run, but a failure (e.g. resource already gone) is logged and the script carries on: for teardown
+  show + "$@"
+  if ! dry; then "$@" || log "continuing after a failure: $1 $2 $3"; fi
+}
+confirm_name() { # confirm_name <resource-name> : typed confirmation for destructive steps (skipped in dry-run or with ASSUME_YES=1)
+  if dry || [ -n "${ASSUME_YES:-}" ]; then return 0; fi
   local answer
   read -r -p "Type '$1' to confirm deletion: " answer
   [ "$answer" = "$1" ] || { log "skipped $1"; return 1; }

@@ -70,7 +70,8 @@ else
 fi
 
 if [ -z "${EIP_ALLOC_ID:-}" ]; then
-  capture EIP_ALLOC_ID aws ec2 allocate-address --domain vpc --query AllocationId --output text
+  capture EIP_ALLOC_ID aws ec2 allocate-address --domain vpc \
+    --tag-specifications "ResourceType=elastic-ip,Tags=[{Key=Project,Value=$PROJECT}]" --query AllocationId --output text
   save_state EIP_ALLOC_ID "$EIP_ALLOC_ID"
 fi
 run aws ec2 associate-address --instance-id "$INSTANCE_ID" --allocation-id "$EIP_ALLOC_ID"
