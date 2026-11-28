@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Inside the Components</title><link rel="stylesheet" href="../assets/style.css"></head>
+<body><main>
+<p class="nav">Lesson 2 · <a href="0001-the-journey-of-one-domain.html">← Lesson 1</a> · <a href="../reference/glossary.html">Glossary</a></p>
+<h1>Inside the components</h1>
+<p class="sub">Lesson 1 showed the map. Here we open each box on that map and see how it does its one job.</p>
+
+<p>Solid boxes are parts of the app. <b>Dashed boxes</b> are things outside the part we're looking at. <b style="background:var(--tint);padding:0 .3em">Shaded boxes</b> are stored data. The <b style="color:var(--accent)">blue-outlined</b> box is the part the diagram is about. Arrows show the direction things move.</p>
+
+<h2>1. The browser side</h2>
+<p>Before a request leaves your browser, three small pieces prepare it.</p>
+<div class="diagram" data-src="d-browser"></div>
+<script type="application/json" id="d-browser">{"nodes":[
+{"id":"a","col":0,"row":0,"title":"Login page","sub":"email + password"},
+{"id":"b","col":1,"row":0,"title":"Login state","sub":"remembers your token"},
+{"id":"c","col":2,"row":0,"title":"API client","sub":"attaches token|handles “logged out”","kind":"hot"},
+{"id":"d","col":3,"row":0,"title":"Dashboard","sub":"table + add form|re-asks every 10s"},
+{"id":"e","col":2,"row":1,"title":"Front door","sub":"next section","kind":"ext"}],
+"edges":[["a","b","token"],["b","c","token"],["d","c","wants data"],["c","e","request"]]}</script>
+<ul class="what">
+<li><b>Login state</b> keeps the token in memory (and in the tab's session storage so a refresh doesn't log you out).</li>
+<li><b>API client</b> is the single place every request passes through. It adds your token, and if the backend says "you're not logged in", it clears the token and sends you back to the login page.</li>
+<li><b>Dashboard</b> only asks for data. While any domain says "Checking…", it asks again every 10 seconds.</li>
+</ul>
+
+<h2>2. Front door</h2>
+<p>Its job: be the one address the browser talks to, and send each request to the right place. The browser asks for two kinds of things, <b>the page itself</b> and <b>data</b>, and they live in different places. There are two versions: the one on your laptop, and the planned AWS one.</p>
+
+<h3>On your laptop: nginx</h3>
+<div class="diagram" data-src="d-fd-local"></div>
+<script type="application/json" id="d-fd-local">{"nodes":[
+{"id":"a","col":0,"row":0,"title":"Browser","kind":"ext"},
+{"id":"b","col":1,"row":0,"title":"nginx","sub":"the local front door","kind":"hot"},
+{"id":"c","col":2,"row":0,"title":"Backend","sub":"all the logic"},
+{"id":"d","col":2,"row":1,"title":"Page files","sub":"the built dashboard","kind":"store"}],
+"edges":[["a","b"],["b","c","starts with /api/"],["b","d","anything else"]]}</script>
+<div class="term"><b>Reverse proxy</b>: a go-between that receives requests and forwards them to the right program behind it. nginx is one. The browser never talks to the backend directly.</div>
+
+<h3>In AWS (planned, not created yet): CloudFront</h3>
+<div class="diagram" data-src="d-fd-aws"></div>
+<script type="application/json" id="d-fd-aws">{"nodes":[
+{"id":"a","col":0,"row":0,"title":"Browser","kind":"ext"},
+{"id":"b","col":1,"row":0,"title":"CloudFront","sub":"AWS front door","kind":"hot"},
+{"id":"c","col":2,"row":0,"title":"Rewrite rule","sub":"unknown paths →|index.html"},
+{"id":"d","col":3,"row":0,"title":"S3 bucket","sub":"stores the page files","kind":"store"},
+{"id":"e","col":2,"row":1,"title":"Adds secret header","sub":"proof it came via us"},
+{"id":"f","col":3,"row":1,"title":"Backend on EC2","sub":"refuses without header"}],
+"edges":[["a","b"],["b","c","page"],["c","d"],["b","e","/api/*, health"],["e","f"]]}</script>
+<ul class="what">
+<li><b>Rewrite rule:</b> the dashboard is one page that switches screens itself. A direct visit to <code>/login</code> has no file of that name, so the rule hands back <code>index.html</code> and the dashboard takes over.</li>
+<li><b>Secret header:</b> anyone could find the server's address and skip the front door. The backend therefore rejects any request lacking a secret value that only our CloudFront adds.</li>
+</ul>
+<div class="term"><b>CDN (like CloudFront)</b>: a network of servers around the world that deliver files from a copy near the visitor, so pages load fast.</div>
+<div class="term"><b>Single-page app</b>: a website that loads once and then swaps screens in the browser instead of fetching a new page for each one.</div>
+<div class="term"><b>Header</b>: extra labelled information attached to a request, like a note clipped to a letter.</div>
+
+<h2>3. Backend: Security</h2>
+<p>Two jobs: guard every request, and handle logging in.</p>
+<div class="diagram" data-src="d-sec1"></div>
+<script type="application/json" id="d-sec1">{"nodes":[
+{"id":"a","col":0,"row":0,"title":"Any request","sub":"from the front door","kind":"ext"},
+{"id":"b","col":1,"row":0,"title":"Origin check","sub":"secret header|(AWS only)"},
+{"id":"c","col":2,"row":0,"title":"Token check","sub":"valid, signed, not expired?","kind":"hot"},
+{"id":"d","col":3,"row":0,"title":"The real work","sub":"domain manager etc."}],
+"edges":[["a","b"],["b","c","passed"],["c","d","passed"]]}</script>
+<div class="diagram" data-src="d-sec2"></div>
+<script type="application/json" id="d-sec2">{"nodes":[
+{"id":"a","col":0,"row":0,"title":"Login request","sub":"email + password","kind":"ext"},
+{"id":"b","col":1,"row":0,"title":"Auth controller","sub":"finds the user"},
+{"id":"c","col":2,"row":0,"title":"Password check","sub":"compares scrambled|versions","kind":"hot"},
+{"id":"d","col":3,"row":0,"title":"Token maker","sub":"signs a 1-hour token"}],
+"edges":[["a","b"],["b","c"],["c","d","match"]]}</script>
+<ul class="what">
+<li><b>Public exceptions:</b> only the login request and the health check skip the token check.</li>
+<li><b>Same answer for any failure:</b> a wrong email and a wrong password both reply "Invalid email or password", and the app does the same amount of work either way, so an attacker can't tell which was wrong.</li>
+<li><b>Admin account:</b> at startup the app creates the one admin from its settings if it doesn't exist yet.</li>
+<li><b>Ownership:</b> every database lookup includes your user number, so another user's domain looks like it doesn't exist.</li>
+</ul>
+<div class="term"><b>Password hashing (BCrypt)</b>: the database never stores your password, only a one-way scramble of it. To check a login, the app scrambles what you typed and compares the two scrambles. A stolen database doesn't reveal passwords.</div>
+
+<h2>4. Backend: Domain manager</h2>
+<p>It has two paths: <b>adding</b> a domain and <b>listing</b> domains for the dashboard.</p>
+<div class="diagram" data-src="d-dom1"></div>
+<script type="application/json" id="d-dom1">{"nodes":[
+{"id":"a","col":0,"row":0,"title":"Add request","sub":"hostname + port","kind":"ext"},
+{"id":"b","col":1,"row":0,"title":"Safety check","sub":"clean name, port,|public address only","kind":"hot"},
+{"id":"c","col":2,"row":0,"title":"Save","sub":"max 50 · no duplicates"},
+{"id":"d","col":3,"row":0,"title":"Announce","sub":"“domain added” event"}],
+"edges":[["a","b"],["b","c","safe"],["c","d","saved"]]}</script>
+<div class="diagram" data-src="d-dom2"></div>
+<script type="application/json" id="d-dom2">{"nodes":[
+{"id":"a","col":0,"row":0,"title":"List request","sub":"your dashboard","kind":"ext"},
+{"id":"b","col":1,"row":0,"title":"Dashboard service","sub":"asks for rows"},
+{"id":"c","col":2,"row":0,"title":"Database","sub":"domains + latest result|in ONE query","kind":"store"},
+{"id":"d","col":3,"row":0,"title":"Tidy-up","sub":"no result → Checking…|status + days recalculated"}],
+"edges":[["a","b"],["b","c"],["c","d","rows"]]}</script>
+<ul class="what">
+<li>The <b>safety check</b> runs <em>before</em> the save starts, because it needs the internet (looking up the address) and the save should be quick.</li>
+<li>The <b>announcement</b> is how the Domain manager starts the first check without knowing anything about the Check engine. The Check engine listens and reacts after the save is complete.</li>
+<li>The reply to "add" is immediate, with status PENDING.</li>
+</ul>
+<div class="term"><b>Event</b>: a message saying "this just happened". Parts of the app can listen for it, so the sender doesn't need to know who reacts.</div>
+
+<h2>5. Backend: Check engine</h2>
+<div class="diagram" data-src="d-chk"></div>
+<script type="application/json" id="d-chk">{"nodes":[
+{"id":"a","col":0,"row":0,"title":"Triggers","sub":"new domain · daily run|· restart","kind":"ext"},
+{"id":"b","col":1,"row":0,"title":"Check service","sub":"runs one full check","kind":"hot"},
+{"id":"c","col":2,"row":0,"title":"Safety check","sub":"again, fixes the address"},
+{"id":"d","col":3,"row":0,"title":"Fetcher","sub":"reads the certificate"},
+{"id":"e","col":3,"row":1,"title":"Status rule","sub":"days left → status"},
+{"id":"f","col":2,"row":1,"title":"Save result","sub":"a new row each time","kind":"store"},
+{"id":"g","col":1,"row":1,"title":"Alert engine","sub":"next section","kind":"ext"}],
+"edges":[["a","b"],["b","c"],["c","d","safe address"],["d","e","expiry date"],["e","f"],["f","g","result"]]}</script>
+<ul class="what">
+<li><b>Check service</b> is the conductor: it calls the others in order.</li>
+<li><b>Safety check again:</b> a website's address can change after you add it, so each check re-confirms it is still public and then connects to that exact address.</li>
+<li><b>Fetcher</b> opens the secure connection, reads expiry date, issuer and owner, and hangs up (details in lesson 1).</li>
+<li><b>Any failure</b> (bad address, timeout, refused) is recorded as UNREACHABLE with the reason. It never crashes the run.</li>
+<li><b>Status rule</b> is plain date maths: expired, 0–30 days, or more.</li>
+<li>The slow internet part happens <em>before</em> any database save begins. Only the final save is a transaction.</li>
+</ul>
+
+<h2>6. Backend: Alert engine</h2>
+<div class="diagram" data-src="d-alert"></div>
+<script type="application/json" id="d-alert">{"nodes":[
+{"id":"a","col":0,"row":0,"title":"New result","sub":"from the check engine","kind":"ext"},
+{"id":"b","col":1,"row":0,"title":"Worth alerting?","sub":"only OK or EXPIRING"},
+{"id":"c","col":2,"row":0,"title":"Marks crossed","sub":"30 · 14 · 7, not|already sent","kind":"hot"},
+{"id":"d","col":3,"row":0,"title":"Pick one","sub":"most urgent mark"},
+{"id":"e","col":3,"row":1,"title":"Alert sender","sub":"SMTP here · SES in AWS"},
+{"id":"f","col":2,"row":1,"title":"Record as sent","sub":"all crossed marks","kind":"store"}],
+"edges":[["a","b"],["b","c"],["c","d","at least one"],["d","e"],["e","f","only if it worked"]]}</script>
+<ul class="what">
+<li><b>Alert sender</b> is a swappable part: locally it sends to Mailpit, in AWS to Amazon's email service. The Alert engine doesn't care which.</li>
+<li><b>Record as sent</b> comes last on purpose. If the email fails, nothing is recorded and the next daily run tries again.</li>
+<li>The engine never throws errors upward: a broken email must not stop the other domains being checked.</li>
+</ul>
+
+<h2>7. Backend: Scheduler</h2>
+<div class="diagram" data-src="d-sched"></div>
+<script type="application/json" id="d-sched">{"nodes":[
+{"id":"a","col":0,"row":0,"title":"Daily job","sub":"06:00 UTC, every domain"},
+{"id":"b","col":0,"row":1,"title":"Startup catch-up","sub":"not checked in 24h"},
+{"id":"c","col":1,"row":0,"title":"Batch runner","sub":"max 10 at a time","kind":"hot"},
+{"id":"d","col":2,"row":0,"title":"Check service","sub":"one check per domain"},
+{"id":"e","col":3,"row":0,"title":"Results + alerts","sub":"as in sections 5 and 6","kind":"store"}],
+"edges":[["a","c"],["b","c"],["c","d","each domain"],["d","e"]]}</script>
+<ul class="what">
+<li>The <b>Batch runner</b> gives every domain its own lightweight worker, but a counter lets only 10 work at once, so 500 domains don't flood the network.</li>
+<li>One failing domain is logged and skipped; the rest carry on.</li>
+<li>The scheduler assumes <b>one copy</b> of the app is running. Two copies would both run every check.</li>
+</ul>
+<div class="term"><b>Thread (and "virtual thread")</b>: a worker that does one task. Most checks spend their time waiting on the internet, and virtual threads are very cheap workers, so waiting hundreds at once costs little.</div>
+
+<h2>8. The database</h2>
+<div class="diagram" data-src="d-db"></div>
+<script type="application/json" id="d-db">{"nodes":[
+{"id":"a","col":0,"row":0,"title":"users","sub":"email + scrambled password","kind":"store"},
+{"id":"b","col":1,"row":0,"title":"domains","sub":"hostname, port, owner","kind":"store"},
+{"id":"c","col":2,"row":0,"title":"check_results","sub":"one row per check|never overwritten","kind":"store"},
+{"id":"d","col":2,"row":1,"title":"alerts_sent","sub":"which warnings went out","kind":"store"}],
+"edges":[["a","b","owns"],["b","c","has many"],["b","d","has many"]]}</script>
+<ul class="what">
+<li><b>Deleting a domain</b> automatically deletes its results and sent-alert notes. The database does this, not the app code.</li>
+<li><b>alerts_sent</b> can't hold the same (domain, certificate expiry, mark) twice. That rule is what guarantees no duplicate warnings.</li>
+<li>The table layout is built by numbered scripts (migrations) so every environment gets the identical structure.</li>
+</ul>
+
+<h2>9. Check yourself</h2>
+<div class="quiz" data-src="quizdata"></div>
+<script type="application/json" id="quizdata">[
+{"q":"Why does the front door serve index.html for unknown paths?","options":["The backend stores every screen separately","Unknown paths should always show errors","Screens like /login live inside one page","The database must be asked first"],"answer":2,"why":"The dashboard is a single-page app: it switches screens itself, so a direct visit to /login must still load the one page."},
+{"q":"How does the backend check your password?","options":["It compares scrambled versions, never plain text","It emails the password to the admin","It stores the password inside the token","It asks the browser to confirm"],"answer":0,"why":"Only a one-way scramble (hash) is stored, so a stolen database doesn't reveal passwords."},
+{"q":"Why does every check run the safety test again?","options":["The browser skips the first check","The database forgets approved names","Tokens expire after one hour","Addresses can change after saving"],"answer":3,"why":"A website's address can change, so each check re-confirms it is public and connects to that exact address."},
+{"q":"What makes a failed warning email retry later?","options":["The schedule doubles its frequency","Nothing is recorded as sent yet","The browser resends the request","The database undoes the check"],"answer":1,"why":"The Alert engine records 'sent' only after success, so the next run sees it as still unsent."},
+{"q":"What stops 500 domains from flooding the network?","options":["Domains are checked strictly one by one","The browser limits how many load","At most ten checks run together","The database refuses extra connections"],"answer":2,"why":"The Batch runner's counter allows ten simultaneous checks; the rest wait their turn."}
+]</script>
+<script src="../assets/diagram.js"></script>
+<script src="../assets/quiz.js"></script>
+
+<h2>10. Go deeper</h2>
+<p><b>Primary source:</b> the app's own code, one folder per part. Each file starts with a plain-English comment. Good ones to open: <a href="../../frontend/nginx.conf">nginx.conf</a> (front door, 15 lines), <a href="../../backend/src/main/java/dev/certwatcher/check/CheckService.java">CheckService.java</a>, <a href="../../backend/src/main/java/dev/certwatcher/alert/AlertEvaluator.java">AlertEvaluator.java</a> and <a href="../../backend/src/main/java/dev/certwatcher/domain/TargetValidator.java">TargetValidator.java</a>. The full written walkthrough is <a href="../../docs/AGENT-CONTEXT.md">docs/AGENT-CONTEXT.md</a>.</p>
+<p>Reference: <a href="../reference/glossary.html">Glossary</a>.</p>
+<div class="ask"><b>Ask me anything.</b> Name a box and I'll go one level further, or show it live. Good next questions: "What exactly is in the token?", "What does the safety check reject?", "How does the Check engine handle a deleted domain?"</div>
+</main></body></html>

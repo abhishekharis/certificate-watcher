@@ -1,0 +1,161 @@
+name: Deploy
+
+# One workflow for every push to main: run CI once, then deploy to whichever targets are configured.
+#  - AWS (CloudFront + EC2 + S3): runs only when the repository variable AWS_ROLE_ARN is set (see infra/README.md).
+#  - Free VM (docker compose over SSH): runs only when the repository variable VM_HOST is set (see docs/DEPLOY-FREE.md).
+# Neither variable exists until you set that target up (and AWS_ROLE_ARN is removed again at teardown), so a target that
+# is not set up is skipped, never failed. No long-lived cloud keys are stored: AWS uses GitHub OIDC (the role can only be
+# assumed by this repository's main branch); the VM uses a dedicated SSH key in a secret that is never echoed.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:   # lets you run the first deployment by hand from the Actions tab
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    needs: ci
+    # Skip (not fail) when AWS has not been set up or has been torn down: no repository variable, no deploy.
+    if: ${{ vars.AWS_ROLE_ARN != '' }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-aws
+      cancel-in-progress: false
+    permissions:
+      id-token: write   # required to request the OIDC token
+      contents: read
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      ECR_REPO_URI: ${{ vars.ECR_REPO_URI }}
+      INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+      S3_BUCKET: ${{ vars.S3_BUCKET }}
+      CF_DISTRIBUTION_ID: ${{ vars.CF_DISTRIBUTION_ID }}
+      CF_DOMAIN: ${{ vars.CF_DOMAIN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push the backend image
+        run: |
+          docker build -t "$ECR_REPO_URI:$GITHUB_SHA" backend
+          docker push "$ECR_REPO_URI:$GITHUB_SHA"
+
+      - name: Deploy the backend (SSM Run Command; the script health-gates and rolls back)
+        run: |
+          COMMAND_ID="$(aws ssm send-command --instance-ids "$INSTANCE_ID" --document-name AWS-RunShellScript \
+            --comment "deploy ${GITHUB_SHA::7}" \
+            --parameters "commands=[\"/opt/certwatcher/run-backend.sh $GITHUB_SHA\"]" \
+            --query Command.CommandId --output text)"
+          STATUS=Pending
+          for _ in $(seq 1 72); do   # up to 6 minutes: image pull + 120 s health gate
+            STATUS="$(aws ssm get-command-invocation --command-id "$COMMAND_ID" --instance-id "$INSTANCE_ID" \
+              --query Status --output text 2>/dev/null || echo Pending)"
+            case "$STATUS" in Success|Failed|Cancelled|TimedOut) break ;; esac
+            sleep 5
+          done
+          if [ "$STATUS" != Success ]; then
+            echo "Backend deploy ended with status: $STATUS" >&2
+            aws ssm get-command-invocation --command-id "$COMMAND_ID" --instance-id "$INSTANCE_ID" \
+              --query '[StandardOutputContent,StandardErrorContent]' --output text >&2 || true
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build the frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Publish the frontend and invalidate CloudFront
+        run: |
+          aws s3 sync frontend/dist "s3://$S3_BUCKET" --delete
+          aws cloudfront create-invalidation --distribution-id "$CF_DISTRIBUTION_ID" --paths '/*'
+
+      - name: Smoke test the live site
+        run: |
+          check() {   # retry: the invalidation and the first requests can take a minute
+            for _ in $(seq 1 12); do
+              if curl -fsS "https://$CF_DOMAIN$1" | grep -q "$2"; then return 0; fi
+              sleep 10
+            done
+            echo "Smoke check failed: $1 did not contain $2" >&2
+            return 1
+          }
+          check /actuator/health '"status":"UP"'
+          check / 'Certificate Watcher'
+
+  deploy-vm:
+    needs: ci
+    if: ${{ vars.VM_HOST != '' }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-vm
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VM_HOST: ${{ vars.VM_HOST }}
+      VM_USER: ${{ vars.VM_USER || 'deploy' }}
+      VM_DOMAIN: ${{ vars.VM_DOMAIN }}
+      IMAGE_BASE: ghcr.io/${{ github.repository }}
+      TAG: ${{ github.sha }}
+      REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REGISTRY_USER: ${{ github.actor }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Log in to ghcr.io
+        run: echo "$REGISTRY_TOKEN" | docker login ghcr.io -u "$REGISTRY_USER" --password-stdin
+
+      - name: Build and push the images
+        run: |
+          docker build -t "$IMAGE_BASE-backend:$TAG" backend
+          docker build -f deploy/free-vm/Dockerfile.web -t "$IMAGE_BASE-web:$TAG" .
+          docker push "$IMAGE_BASE-backend:$TAG"
+          docker push "$IMAGE_BASE-web:$TAG"
+
+      - name: Prepare SSH
+        env:
+          SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+          HOST_KEY: ${{ vars.VM_HOST_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$HOST_KEY" > ~/.ssh/known_hosts
+
+      - name: Deploy (the script health-gates and rolls back)
+        run: |
+          SSH="ssh -i $HOME/.ssh/id_deploy -o StrictHostKeyChecking=yes $VM_USER@$VM_HOST"
+          scp -i "$HOME/.ssh/id_deploy" deploy/free-vm/docker-compose.prod.yml deploy/free-vm/deploy.sh "$VM_USER@$VM_HOST:/opt/certwatcher/"
+          # the pull on the VM needs a registry login; the short-lived workflow token goes over stdin, never a command line
+          printf '%s' "$REGISTRY_TOKEN" | $SSH "docker login ghcr.io -u '$REGISTRY_USER' --password-stdin"
+          $SSH "chmod +x /opt/certwatcher/deploy.sh && /opt/certwatcher/deploy.sh $TAG"
+
+      - name: Smoke test the live site
+        if: ${{ vars.VM_DOMAIN != '' }}
+        run: |
+          for _ in $(seq 1 12); do
+            if curl -fsS "https://$VM_DOMAIN/actuator/health" | grep -q '"status":"UP"'; then exit 0; fi
+            sleep 10
+          done
+          echo "Smoke check failed" >&2
+          exit 1

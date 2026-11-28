@@ -1,8 +1,0 @@
-# Local development defaults ONLY (docker compose and `spring-boot:run -Dspring-boot.run.profiles=local`).
-# Never use this profile anywhere reachable from the internet.
-app:
-  admin:
-    email: admin@example.com
-    password: change-me-local
-  jwt:
-    secret: local-dev-secret-change-me-at-least-32-bytes

@@ -14,6 +14,7 @@ function domain(overrides: Partial<DomainView>): DomainView {
     notAfter: '2027-01-30T00:00:00Z',
     issuer: 'CN=Test CA',
     checkedAt: '2026-11-10T06:00:00Z',
+    errorMessage: null,
     ...overrides,
   }
 }
@@ -54,6 +55,23 @@ describe('DomainTable', () => {
     expect(screen.getByText('Expiring soon')).toBeInTheDocument()
     expect(screen.getByText('Expired')).toBeInTheDocument()
     expect(screen.getByText('Unreachable')).toBeInTheDocument()
+  })
+
+  it('explains why an unreachable domain is unreachable, and only then', () => {
+    render(
+      <DomainTable
+        domains={[
+          domain({ id: 1, hostname: 'down.example.com', status: 'UNREACHABLE', daysRemaining: null, errorMessage: 'Connection refused' }),
+          domain({ id: 2, hostname: 'fine.example.com' }),
+        ]}
+        onDelete={() => {}}
+      />,
+    )
+
+    const down = screen.getByRole('row', { name: /down\.example\.com/ })
+    expect(within(down).getByText('Connection refused')).toBeInTheDocument()
+    const fine = screen.getByRole('row', { name: /fine\.example\.com/ })
+    expect(within(fine).queryByText('Connection refused')).not.toBeInTheDocument()
   })
 
   it('calls onDelete with the domain id', async () => {

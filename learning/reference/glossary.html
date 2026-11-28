@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Glossary</title><link rel="stylesheet" href="../assets/style.css"></head>
+<body><main>
+<p class="nav"><a href="../lessons/0001-the-journey-of-one-domain.html">Lesson 1</a></p>
+<h1>Glossary</h1><p class="sub">Plain-language meanings of the hard terms in this app. Use these words consistently.</p>
+<table>
+<tr><th>Term</th><th>What it is / what it does</th></tr>
+<tr><td>TLS certificate</td><td>A website's digital ID card with an expiry date. Expired = browser warnings.</td></tr>
+<tr><td>TLS handshake</td><td>The opening exchange that sets up a secure connection; the certificate is shown during it.</td></tr>
+<tr><td>SNI</td><td>The app telling a shared server which site it wants, so it shows the right certificate.</td></tr>
+<tr><td>Port 443</td><td>The standard "door number" for secure websites.</td></tr>
+<tr><td>SSRF guard</td><td>Safety check stopping the app from being aimed at private or internal machines.</td></tr>
+<tr><td>Backend</td><td>The server program with all the real logic.</td></tr>
+<tr><td>Database (Postgres)</td><td>Persistent storage the backend reads and writes: users, domains, checks, sent alerts.</td></tr>
+<tr><td>Token (JWT)</td><td>A signed one-hour "wristband" proving you're logged in, so the backend needn't remember sessions.</td></tr>
+<tr><td>Transaction</td><td>A group of database changes that all succeed or all fail. Kept short; never held during slow network calls.</td></tr>
+<tr><td>PENDING</td><td>A domain that's saved but not yet checked. Shown as "Checking…".</td></tr>
+<tr><td>Cron</td><td>A standard notation for "run at this time".</td></tr>
+<tr><td>Docker container</td><td>A sealed box with a program and everything it needs, so it runs the same anywhere.</td></tr>
+<tr><td>CloudFront / S3 / EC2 / RDS / SES</td><td>AWS: page delivery / file storage / rented server / hosted database / email sending.</td></tr>
+<tr><td>Mailpit</td><td>A fake local mailbox that catches the app's emails during development.</td></tr>
+<tr><td>Reverse proxy (nginx)</td><td>A go-between that forwards each request to the right program behind it. It is the local "front door".</td></tr>
+<tr><td>CDN</td><td>Servers around the world that deliver files from a copy near the visitor, so pages load fast. CloudFront is one.</td></tr>
+<tr><td>Single-page app</td><td>A site that loads once and swaps screens in the browser. That is why unknown paths must return index.html.</td></tr>
+<tr><td>Header</td><td>Extra labelled information attached to a request, like a note clipped to a letter.</td></tr>
+<tr><td>Password hashing (BCrypt)</td><td>Storing only a one-way scramble of a password; logins compare scrambles, so stolen data doesn't reveal passwords.</td></tr>
+<tr><td>Event</td><td>A message saying "this just happened". Other parts can react without the sender knowing who they are.</td></tr>
+<tr><td>Thread / virtual thread</td><td>A worker that does one task. Virtual threads are cheap workers suited to tasks that mostly wait, like network checks.</td></tr>
+<tr><td>Migration</td><td>A numbered script that builds the database tables, so every environment gets an identical structure.</td></tr>
+</table></main></body></html>

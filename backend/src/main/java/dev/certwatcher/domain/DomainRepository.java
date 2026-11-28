@@ -31,7 +31,7 @@ public interface DomainRepository extends JpaRepository<Domain, Long> {
      * straight into a DTO. Replaces "load domains, then query the latest result per domain" (the N+1 problem).
      */
     @Query(value = """
-            select new dev.certwatcher.domain.DomainRow(d.id, d.hostname, d.port, r.status, r.notAfter, r.issuer, r.checkedAt)
+            select new dev.certwatcher.domain.DomainRow(d.id, d.hostname, d.port, r.status, r.notAfter, r.issuer, r.checkedAt, r.errorMessage)
             from Domain d
             left join CheckResult r on r.domain = d
                 and r.id = (select max(r2.id) from CheckResult r2 where r2.domain = d)

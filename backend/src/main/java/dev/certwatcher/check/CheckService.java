@@ -8,6 +8,8 @@ import dev.certwatcher.domain.TargetValidator;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -29,6 +31,8 @@ public class CheckService {
     private final AlertEvaluator alertEvaluator;
     private final Clock clock;
     private final TransactionTemplate tx;
+    /** Domains with a check currently running: a second, overlapping check is skipped (no duplicate rows or alerts). */
+    private final Set<Long> inFlight = ConcurrentHashMap.newKeySet();
 
     public CheckService(DomainRepository domains, CheckResultRepository results, TargetValidator validator,
                         CertificateFetcher fetcher, AlertEvaluator alertEvaluator, Clock clock,
@@ -47,6 +51,18 @@ public class CheckService {
      * Returns empty if the domain no longer exists (e.g. deleted while the check was in flight).
      */
     public Optional<CheckResult> check(long domainId) {
+        if (!inFlight.add(domainId)) {
+            log.debug("A check of domain {} is already running; skipping this one", domainId);
+            return Optional.empty();
+        }
+        try {
+            return checkNow(domainId);
+        } finally {
+            inFlight.remove(domainId);
+        }
+    }
+
+    private Optional<CheckResult> checkNow(long domainId) {
         Optional<Domain> found = domains.findById(domainId);
         if (found.isEmpty()) {
             return Optional.empty();

@@ -1,0 +1,19 @@
+# One site: the API and health endpoint go to the backend container, everything else is the built single-page app.
+# {$DOMAIN} is a public name (automatic Let's Encrypt HTTPS) or "localhost" (Caddy's local CA, used by the local test).
+{$DOMAIN} {
+	encode gzip
+
+	@backend path /api/* /actuator/health
+	handle @backend {
+		reverse_proxy backend:8080 {
+			# The app trusts exactly this proxy: overwrite (never append to) whatever the client sent.
+			header_up X-Forwarded-For {remote_host}
+		}
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

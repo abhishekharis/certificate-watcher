@@ -1,14 +1,17 @@
 name: CI
 
+# Pull requests run this directly. Pushes to main run it through Deploy (which calls it first), so it never runs twice.
 on:
-  push:
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # github.workflow is the CALLER's name when reused by Deploy, so a standalone CI run and the one inside Deploy
+  # never cancel each other.
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

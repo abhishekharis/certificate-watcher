@@ -10,6 +10,8 @@ export interface DomainView {
   notAfter: string | null
   issuer: string | null
   checkedAt: string | null
+  /** Why the last check failed; only set for UNREACHABLE. */
+  errorMessage: string | null
 }
 
 export interface PageResponse<T> {

@@ -14,6 +14,20 @@ A daily job checks every domain, results are stored in Postgres, and a React + T
   a renewed certificate starts fresh.
 - **Dashboard**: status (OK / Expiring soon / Expired / Unreachable), days left, expiry date, issuer, last check.
 
+## Screenshots
+
+![Dashboard with OK, expiring soon, expired and unreachable domains](docs/media/local/02-dashboard.png)
+
+| Sign in | The app refuses a non-public hostname |
+|---|---|
+| ![Login](docs/media/local/01-login.png) | ![Rejected input](docs/media/local/03-rejected-input.png) |
+
+A short screen recording (add domains, watch the statuses fill in, try a bad hostname):
+[demo.webm](docs/media/local/demo.webm) · ![demo](docs/media/local/demo.gif)
+
+These were captured from the local Docker stack with `e2e/capture.mjs` (Playwright). Real certificates for real sites,
+including an expired one (`expired.badssl.com`) and one with no HTTPS (`httpforever.com`).
+
 ## Architecture
 
 ```
@@ -48,13 +62,33 @@ docker compose up --build
 | API directly | http://localhost:8080 |
 | Postgres | `localhost:5433` (user/password/db: `certwatcher`) |
 
-The `local` profile holds development-only credentials. Never expose it to the internet.
+These development-only credentials are set in `docker-compose.yml` (not in the application itself, which has no default secrets and refuses to start without them). Never expose this stack to the internet.
+
+## Where it runs
+
+| Where | What it is | Cost |
+|---|---|---|
+| **Locally** | `docker compose up --build` (above) | free |
+| **AWS (demo stack)** | CloudFront + S3 (frontend), EC2 (backend), RDS Postgres, SES, SSM, ECR; deployed by GitHub Actions with OIDC. **Built and tested against stubs (dry runs, teardown order, rollback), but not yet run against real AWS**: see [`docs/BLOCKED.md`](docs/BLOCKED.md). Runbook: [`infra/README.md`](infra/README.md) | about $1 a day while up; create, verify, tear down |
+| **Free always-on VM** | The same app as one Docker Compose stack (Postgres, backend, Caddy with automatic HTTPS) for an always-free VM. The stack is tested locally (335 MiB under load); no VM exists yet. Runbook: [`docs/DEPLOY-FREE.md`](docs/DEPLOY-FREE.md) | $0 inside the free allowance |
+
+```mermaid
+flowchart LR
+    B[Browser] --> CF[CloudFront]
+    CF -->|"/* (SPA)"| S3[(S3, private)]
+    CF -->|"/api/*, /actuator/health"| EC2[EC2: backend]
+    EC2 --> RDS[(RDS Postgres, not public)]
+    EC2 -->|instance role| SES[SES API]
+```
+
+What is still open (accounts and logins only a person can provide) is listed in [`docs/BLOCKED.md`](docs/BLOCKED.md).
 
 ### Development mode
 
 ```bash
 docker compose up -d postgres mailpit          # dependencies only
-cd backend && ./mvnw spring-boot:run -Dspring-boot.run.profiles=local
+cd backend && APP_ADMIN_EMAIL=admin@example.com APP_ADMIN_PASSWORD=change-me-local \
+  APP_JWT_SECRET=local-dev-secret-change-me-at-least-32-bytes ./mvnw spring-boot:run
 cd frontend && npm install && npm run dev      # http://localhost:5173, /api proxied to :8080
 ```
 
@@ -101,6 +135,17 @@ connection. DNS resolution during "add domain" is likewise done before the trans
 - **The trust-all TLS manager** in `TlsCertificateFetcher` is deliberate: the fetcher only *reads* the certificate (it
   must work for expired and self-signed ones, which are exactly the cases we want to report) and sends no data. Expiry
   is judged by our own `StatusRule`, not by the TLS stack.
+- **Login limiter**: 5 login attempts per client address within 15 minutes, then `429` with `Retry-After`; a success resets
+  the count, other addresses are unaffected, attempts are counted atomically before the password is checked, and entries
+  expire so memory stays bounded. The client address is the direct peer, or, behind exactly one trusted proxy (CloudFront
+  or Caddy, `app.auth.forwarded-hops=1`), the **last** `X-Forwarded-For` entry, the one the proxy appended. Earlier
+  entries and the standard `Forwarded` header come from the client and are never trusted, so a client cannot pick its
+  own key or claim someone else's address.
+- **No default secrets in the application**: the jar has no working credentials. Development credentials live in
+  `docker-compose.yml`; the `aws` and `prod` profiles read everything sensitive from the environment and fail at startup
+  if it is missing. Tests assert this.
+- **Origin protection (AWS)**: CloudFront adds a secret `X-Origin-Verify` header and the backend refuses `/api` requests
+  without it, because the CloudFront address range is shared by every distribution.
 - Ownership is enforced in queries (`findByIdAndUserId`); another user's id returns 404.
 
 ### Alerts
@@ -112,14 +157,15 @@ the next run. EXPIRED and UNREACHABLE results show on the dashboard but don't se
 
 ## Tests
 
-About 100 tests (86 backend, 12 frontend): unit tests (JUnit 5, Mockito, AssertJ), JPA/MVC integration tests on a real Postgres via
+128 backend and 13 frontend tests, plus 7 Node and 95 shell checks for the deploy and infrastructure scripts: unit tests (JUnit 5, Mockito, AssertJ), JPA/MVC integration tests on a real Postgres via
 Testcontainers, a TLS fetcher test against an in-process TLS server with self-signed and expired certificates
 (BouncyCastle), a real SMTP test against Mailpit, the N+1 statement-count test, a full end-to-end flow, and Vitest +
-React Testing Library on the frontend.
+React Testing Library on the frontend. The scripts are tested against stubbed `aws`/`docker`, including that a dry run executes
+nothing, that teardown runs in dependency order, and that a failed release rolls back.
 
 ## Known limits / next steps
 
 - Single admin user (the schema already has `domains.user_id`, so multi-user needs registration and nothing else).
-- No check-history UI (the data is stored), no "check now" button, no refresh tokens, no login attempt limiter.
+- No check-history UI (the data is stored), no "check now" button, no refresh tokens.
 - No alerts for UNREACHABLE/EXPIRED, no distributed scheduler lock (single instance; ShedLock is the upgrade path).
-- AWS deployment (EC2, RDS, S3, CloudFront, SES) is planned separately; see `docs/superpowers/specs/`.
+- The live AWS run and the free VM need an AWS login and a cloud account; see `docs/BLOCKED.md`. Design notes and plans are in `docs/superpowers/`.

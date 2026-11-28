@@ -1,0 +1,21 @@
+# Production profile (AWS). Deliberately contains NO default secrets: everything sensitive comes from the environment,
+# which the EC2 deploy script fills from SSM Parameter Store. A missing value stops the application at startup.
+#
+# Also read from the environment through Spring's relaxed binding:
+#   APP_JWT_SECRET (>= 32 bytes), APP_ADMIN_EMAIL, APP_ADMIN_PASSWORD, APP_ORIGIN_VERIFY_SECRET, AWS_REGION
+app:
+  auth:
+    # CloudFront is the one trusted proxy in front of the app: the limiter keys on the last X-Forwarded-For entry,
+    # which CloudFront appends. (The app does NOT enable Spring's generic forwarded-header handling.)
+    forwarded-hops: 1
+  origin-verify:
+    # Required: a missing value stops the app at startup instead of silently disabling the CloudFront header check.
+    secret: ${APP_ORIGIN_VERIFY_SECRET}
+  alert:
+    from: ${APP_ALERT_FROM}
+
+spring:
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}

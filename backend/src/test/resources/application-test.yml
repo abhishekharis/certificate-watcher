@@ -1,4 +1,6 @@
 app:
+  auth:
+    max-failures: 1000   # the limiter has its own test class (AuthRateLimitTest) which sets 5
   admin:
     email: admin@example.com
     password: admin-password-123

@@ -1,12 +1,14 @@
 package dev.certwatcher.alert;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Profile;
 import org.springframework.mail.MailException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Component;
 
 @Component
+@Profile("!aws")
 public class SmtpAlertSender implements AlertSender {
 
     private final JavaMailSender mailSender;
