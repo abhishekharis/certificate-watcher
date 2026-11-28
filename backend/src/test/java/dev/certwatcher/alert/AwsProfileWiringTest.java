@@ -12,7 +12,7 @@ import software.amazon.awssdk.services.sesv2.SesV2Client;
 
 /** With the aws profile active, alerts go through SES (the SMTP sender must not be the one wired in). */
 @ActiveProfiles("aws")
-@TestPropertySource(properties = "app.alert.from=certwatcher@example.com")
+@TestPropertySource(properties = {"app.alert.from=certwatcher@example.com", "app.origin-verify.secret=test-origin-secret-123456"})
 class AwsProfileWiringTest extends PostgresIntegrationTest {
 
     @Autowired AlertSender sender;

@@ -11,10 +11,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /**
- * Blocks a client after too many failed logins within a time window (default 5 in 15 minutes). In memory, which is
- * right for the single-instance deployment. Clients are identified by the request's remote address: under the aws/prod
- * profiles the framework resolves it from X-Forwarded-For, which is trustworthy there because the backend only accepts
- * traffic through CloudFront/Caddy. Expired entries are swept on every failure, so memory stays bounded.
+ * Allows a client a limited number of login attempts within a time window (default 5 in 15 minutes). In memory, which is
+ * right for the single-instance deployment. Clients are identified by {@link ClientAddressResolver}. Expired entries are
+ * swept on every attempt, so memory stays bounded.
  */
 @Component
 public class LoginRateLimiter {
@@ -32,18 +31,18 @@ public class LoginRateLimiter {
         this.window = window;
     }
 
-    public synchronized boolean isBlocked(String clientKey) {
-        Deque<Instant> recent = failures.get(clientKey);
-        if (recent == null) {
+    /**
+     * Counts this login attempt and says whether it may proceed. Atomic: a burst of concurrent attempts cannot exceed
+     * the limit, because each one is counted before its password is checked. A successful login clears the count.
+     */
+    public synchronized boolean tryAcquire(String clientKey) {
+        sweep();
+        Deque<Instant> recent = failures.computeIfAbsent(clientKey, k -> new ArrayDeque<>());
+        if (recent.size() >= maxFailures) {
             return false;
         }
-        expire(recent);
-        return recent.size() >= maxFailures;
-    }
-
-    public synchronized void recordFailure(String clientKey) {
-        sweep();
-        failures.computeIfAbsent(clientKey, k -> new ArrayDeque<>()).addLast(clock.instant());
+        recent.addLast(clock.instant());
+        return true;
     }
 
     public synchronized void recordSuccess(String clientKey) {

@@ -23,37 +23,34 @@ class LoginRateLimiterTest {
     private final LoginRateLimiter limiter = new LoginRateLimiter(clock, 5, Duration.ofMinutes(15));
 
     @Test
-    void fourFailuresDoNotBlockButTheFifthDoes() {
-        for (int i = 0; i < 4; i++) limiter.recordFailure("1.1.1.1");
-        assertThat(limiter.isBlocked("1.1.1.1")).isFalse();
-        limiter.recordFailure("1.1.1.1");
-        assertThat(limiter.isBlocked("1.1.1.1")).isTrue();
+    void fiveAttemptsAreAllowedAndTheSixthIsRefused() {
+        for (int i = 0; i < 5; i++) assertThat(limiter.tryAcquire("1.1.1.1")).isTrue();
+        assertThat(limiter.tryAcquire("1.1.1.1")).isFalse();
     }
 
     @Test
     void theBlockEndsWhenTheWindowHasPassed() {
-        for (int i = 0; i < 5; i++) limiter.recordFailure("1.1.1.1");
+        for (int i = 0; i < 5; i++) limiter.tryAcquire("1.1.1.1");
         clock.advance(Duration.ofMinutes(16));
-        assertThat(limiter.isBlocked("1.1.1.1")).isFalse();
+        assertThat(limiter.tryAcquire("1.1.1.1")).isTrue();
     }
 
     @Test
     void aSuccessfulLoginClearsTheCount() {
-        for (int i = 0; i < 4; i++) limiter.recordFailure("1.1.1.1");
+        for (int i = 0; i < 4; i++) limiter.tryAcquire("1.1.1.1");
         limiter.recordSuccess("1.1.1.1");
-        for (int i = 0; i < 4; i++) limiter.recordFailure("1.1.1.1");
-        assertThat(limiter.isBlocked("1.1.1.1")).isFalse();
+        for (int i = 0; i < 5; i++) assertThat(limiter.tryAcquire("1.1.1.1")).isTrue();
     }
 
     @Test
     void clientsAreCountedIndependently() {
-        for (int i = 0; i < 5; i++) limiter.recordFailure("1.1.1.1");
-        assertThat(limiter.isBlocked("2.2.2.2")).isFalse();
+        for (int i = 0; i < 6; i++) limiter.tryAcquire("1.1.1.1");
+        assertThat(limiter.tryAcquire("2.2.2.2")).isTrue();
     }
 
     @Test
     void retryAfterIsTheTimeLeftInTheWindowAndAtLeastOneSecond() {
-        for (int i = 0; i < 5; i++) limiter.recordFailure("1.1.1.1");
+        for (int i = 0; i < 5; i++) limiter.tryAcquire("1.1.1.1");
         clock.advance(Duration.ofMinutes(10));
         assertThat(limiter.retryAfter("1.1.1.1")).isBetween(Duration.ofMinutes(4), Duration.ofMinutes(5));
         assertThat(limiter.retryAfter("never-seen")).isEqualTo(Duration.ofSeconds(1));
@@ -61,10 +58,29 @@ class LoginRateLimiterTest {
 
     @Test
     void expiredClientsAreForgottenSoMemoryDoesNotGrowWithoutBound() {
-        for (int i = 0; i < 500; i++) limiter.recordFailure("client-" + i);
+        for (int i = 0; i < 500; i++) limiter.tryAcquire("client-" + i);
         assertThat(limiter.size()).isEqualTo(500);
         clock.advance(Duration.ofMinutes(16));
-        limiter.recordFailure("someone-new");
+        limiter.tryAcquire("someone-new");
         assertThat(limiter.size()).isEqualTo(1);
+    }
+
+    @Test
+    void aBurstOfConcurrentAttemptsCannotExceedTheLimit() throws Exception {
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(16);
+        var allowed = new java.util.concurrent.atomic.AtomicInteger();
+        var start = new java.util.concurrent.CountDownLatch(1);
+        var futures = new java.util.ArrayList<java.util.concurrent.Future<?>>();
+        for (int i = 0; i < 64; i++) {
+            futures.add(pool.submit(() -> {
+                start.await();
+                if (limiter.tryAcquire("9.9.9.9")) allowed.incrementAndGet();
+                return null;
+            }));
+        }
+        start.countDown();
+        for (var f : futures) f.get();
+        pool.shutdown();
+        assertThat(allowed.get()).isEqualTo(5);
     }
 }

@@ -20,24 +20,26 @@ public class AuthController {
     private final PasswordEncoder encoder;
     private final JwtService jwt;
     private final LoginRateLimiter limiter;
+    private final ClientAddressResolver clients;
 
-    public AuthController(UserRepository users, PasswordEncoder encoder, JwtService jwt, LoginRateLimiter limiter) {
+    public AuthController(UserRepository users, PasswordEncoder encoder, JwtService jwt, LoginRateLimiter limiter,
+                          ClientAddressResolver clients) {
         this.users = users;
         this.encoder = encoder;
         this.jwt = jwt;
         this.limiter = limiter;
+        this.clients = clients;
     }
 
     @PostMapping("/login")
     public LoginResponse login(@Valid @RequestBody LoginRequest request, HttpServletRequest http) {
-        String client = http.getRemoteAddr();
-        if (limiter.isBlocked(client)) {
+        String client = clients.resolve(http);
+        if (!limiter.tryAcquire(client)) { // counts this attempt before the password is checked
             throw new TooManyAttemptsException(limiter.retryAfter(client));
         }
         User user = users.findByEmail(request.email()).orElse(null);
         boolean matches = encoder.matches(request.password(), user != null ? user.getPasswordHash() : DUMMY_HASH);
         if (user == null || !matches) {
-            limiter.recordFailure(client);
             throw new BadCredentialsException("Invalid credentials");
         }
         limiter.recordSuccess(client);

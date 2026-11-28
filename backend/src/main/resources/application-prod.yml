@@ -3,10 +3,6 @@
 #
 # Also read from the environment through Spring's relaxed binding:
 #   APP_JWT_SECRET (>= 32 bytes), APP_ADMIN_EMAIL, APP_ADMIN_PASSWORD
-server:
-  # Behind Caddy the real client address arrives in X-Forwarded-For (the app is only reachable through Caddy).
-  forward-headers-strategy: framework
-
 spring:
   datasource:
     url: ${DB_URL}
@@ -22,5 +18,8 @@ spring:
       mail.smtp.starttls.enable: true
 
 app:
+  auth:
+    # Caddy is the one trusted proxy and overwrites X-Forwarded-For with the real client address.
+    forwarded-hops: 1
   alert:
     from: ${APP_ALERT_FROM}
