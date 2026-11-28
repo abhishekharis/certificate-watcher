@@ -157,7 +157,7 @@ the next run. EXPIRED and UNREACHABLE results show on the dashboard but don't se
 
 ## Tests
 
-119 backend and 13 frontend tests, plus 7 Node and 79 shell checks for the deploy and infrastructure scripts: unit tests (JUnit 5, Mockito, AssertJ), JPA/MVC integration tests on a real Postgres via
+128 backend and 13 frontend tests, plus 7 Node and 95 shell checks for the deploy and infrastructure scripts: unit tests (JUnit 5, Mockito, AssertJ), JPA/MVC integration tests on a real Postgres via
 Testcontainers, a TLS fetcher test against an in-process TLS server with self-signed and expired certificates
 (BouncyCastle), a real SMTP test against Mailpit, the N+1 statement-count test, a full end-to-end flow, and Vitest +
 React Testing Library on the frontend. The scripts are tested against stubbed `aws`/`docker`, including that a dry run executes
