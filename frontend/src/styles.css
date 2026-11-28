@@ -23,4 +23,7 @@ th, td { text-align: left; padding: .5rem; border-bottom: 1px solid #8884; }
   .badge-expired, .badge-unreachable { background: #6b1111; color: #fcd9d9; }
   .badge-pending { background: #3a4252; color: #e3e8ef; }
 }
-.reason { font-size: .8rem; opacity: .8; margin-top: .25rem; max-width: 22rem; overflow-wrap: anywhere; }
+.reason {
+  font-size: .8rem; opacity: .8; margin-top: .25rem; max-width: 14rem;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
+}

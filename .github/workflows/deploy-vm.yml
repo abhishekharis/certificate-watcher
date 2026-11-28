@@ -1,0 +1,72 @@
+name: Deploy to free VM
+
+# Optional second deployment target: one always-free VM running Docker Compose (see docs/DEPLOY-FREE.md).
+# Runs on pushes to main, but only once the repository variable VM_HOST is set, so it is inert until the VM exists.
+# Images go to ghcr.io; the VM is reached over SSH with a dedicated key (secret VM_SSH_KEY, never echoed).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:   # lets you run the first deployment by hand from the Actions tab
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: deploy-vm
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    needs: ci
+    if: ${{ vars.VM_HOST != '' }}
+    runs-on: ubuntu-latest
+    env:
+      VM_HOST: ${{ vars.VM_HOST }}
+      VM_USER: ${{ vars.VM_USER || 'deploy' }}
+      VM_DOMAIN: ${{ vars.VM_DOMAIN }}
+      IMAGE_BASE: ghcr.io/${{ github.repository }}
+      TAG: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Log in to ghcr.io
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Build and push the images
+        run: |
+          docker build -t "$IMAGE_BASE-backend:$TAG" backend
+          docker build -f deploy/free-vm/Dockerfile.web -t "$IMAGE_BASE-web:$TAG" .
+          docker push "$IMAGE_BASE-backend:$TAG"
+          docker push "$IMAGE_BASE-web:$TAG"
+
+      - name: Prepare SSH
+        env:
+          SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+          HOST_KEY: ${{ vars.VM_HOST_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$HOST_KEY" > ~/.ssh/known_hosts
+
+      - name: Deploy (the script health-gates and rolls back)
+        run: |
+          SSH="ssh -i $HOME/.ssh/id_deploy -o StrictHostKeyChecking=yes $VM_USER@$VM_HOST"
+          scp -i "$HOME/.ssh/id_deploy" deploy/free-vm/docker-compose.prod.yml deploy/free-vm/deploy.sh "$VM_USER@$VM_HOST:/opt/certwatcher/"
+          # the pull on the VM needs a registry login; the short-lived workflow token is passed on stdin, not in a command line
+          echo "${{ secrets.GITHUB_TOKEN }}" | $SSH "docker login ghcr.io -u '${{ github.actor }}' --password-stdin"
+          $SSH "chmod +x /opt/certwatcher/deploy.sh && /opt/certwatcher/deploy.sh $TAG"
+
+      - name: Smoke test the live site
+        if: ${{ vars.VM_DOMAIN != '' }}
+        run: |
+          for _ in $(seq 1 12); do
+            if curl -fsS "https://$VM_DOMAIN/actuator/health" | grep -q '"status":"UP"'; then exit 0; fi
+            sleep 10
+          done
+          echo "Smoke check failed" >&2
+          exit 1

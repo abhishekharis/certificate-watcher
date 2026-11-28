@@ -1,0 +1,8 @@
+{
+  "name": "certwatcher-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Screenshot and screen-recording tool for the README and demos. Not part of the product.",
+  "scripts": { "capture": "node capture.mjs" },
+  "devDependencies": { "playwright": "^1.50.0" }
+}

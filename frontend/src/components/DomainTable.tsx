@@ -33,7 +33,7 @@ export default function DomainTable({ domains, onDelete }: Props) {
             <td>{d.port === 443 ? d.hostname : `${d.hostname}:${d.port}`}</td>
             <td>
               <StatusBadge status={d.status} />
-              {d.status === 'UNREACHABLE' && d.errorMessage && <div className="reason">{d.errorMessage}</div>}
+              {d.status === 'UNREACHABLE' && d.errorMessage && <div className="reason" title={d.errorMessage}>{d.errorMessage}</div>}
             </td>
             <td>{d.daysRemaining ?? '—'}</td>
             <td>{formatDate(d.notAfter)}</td>

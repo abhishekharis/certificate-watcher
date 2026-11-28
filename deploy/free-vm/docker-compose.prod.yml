@@ -1,0 +1,77 @@
+# Production stack for one small always-free VM (1 GB RAM): Postgres + backend + Caddy (which also serves the SPA).
+# On the VM, images come from ghcr.io (TAG = the commit SHA). For the local test, `--build` builds them from source.
+# Memory limits add up to about 690 MB; setup-vm.sh also adds 2 GB of swap as a safety net.
+name: certwatcher
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    mem_limit: 160m
+    environment:
+      POSTGRES_DB: certwatcher
+      POSTGRES_USER: certwatcher
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+    command: ["postgres", "-c", "shared_buffers=48MB", "-c", "max_connections=30", "-c", "work_mem=2MB",
+              "-c", "maintenance_work_mem=16MB", "-c", "effective_cache_size=128MB"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U certwatcher -d certwatcher"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  backend:
+    image: ghcr.io/abhishekharis/certificate-watcher-backend:${TAG:-latest}
+    build:
+      context: ../../backend
+    restart: unless-stopped
+    mem_limit: 480m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_URL: jdbc:postgresql://postgres:5432/certwatcher
+      DB_USERNAME: certwatcher
+      DB_PASSWORD: ${DB_PASSWORD}
+      APP_JWT_SECRET: ${APP_JWT_SECRET:?set APP_JWT_SECRET (at least 32 bytes)}
+      APP_ADMIN_EMAIL: ${APP_ADMIN_EMAIL:?set APP_ADMIN_EMAIL}
+      APP_ADMIN_PASSWORD: ${APP_ADMIN_PASSWORD:?set APP_ADMIN_PASSWORD}
+      APP_ALERT_FROM: ${APP_ALERT_FROM:?set APP_ALERT_FROM}
+      MAIL_HOST: ${MAIL_HOST:?set MAIL_HOST}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USERNAME: ${MAIL_USERNAME:-unused}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-unused}
+      JAVA_TOOL_OPTIONS: -Xmx300m -XX:+UseSerialGC -Xss512k
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 40s
+
+  web:
+    image: ghcr.io/abhishekharis/certificate-watcher-web:${TAG:-latest}
+    build:
+      context: ../..
+      dockerfile: deploy/free-vm/Dockerfile.web
+    restart: unless-stopped
+    mem_limit: 48m
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

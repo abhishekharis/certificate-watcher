@@ -1,0 +1,26 @@
+# Free single-VM profile (Docker Compose + Caddy, plain SMTP for alerts). Like application-aws.yml it contains NO default
+# secrets: every sensitive value comes from the environment (the VM's .env file), and a missing one stops the app at startup.
+#
+# Also read from the environment through Spring's relaxed binding:
+#   APP_JWT_SECRET (>= 32 bytes), APP_ADMIN_EMAIL, APP_ADMIN_PASSWORD
+server:
+  # Behind Caddy the real client address arrives in X-Forwarded-For (the app is only reachable through Caddy).
+  forward-headers-strategy: framework
+
+spring:
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  mail:
+    host: ${MAIL_HOST}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME}
+    password: ${MAIL_PASSWORD}
+    properties:
+      mail.smtp.auth: true
+      mail.smtp.starttls.enable: true
+
+app:
+  alert:
+    from: ${APP_ALERT_FROM}
