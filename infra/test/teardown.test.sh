@@ -41,4 +41,37 @@ expect "the user's own budget is never deleted" bash -c "! grep -q 'delete-budge
 
 run_teardown "$TMP/empty.state" "$TMP/out2.txt"; rc=$?
 expect "teardown with almost no state still exits 0" test $rc -eq 0
+# --- SES identity is deleted only if 06-ses.sh created it
+echo "SES_CREATED=1" >> "$TMP/full.state"
+run_teardown "$TMP/full.state" "$TMP/out3.txt"
+expect "SES identity created by us is deleted" grep -q "delete-email-identity" "$TMP/out3.txt"
+run_teardown "$TMP/empty.state" "$TMP/out4.txt"
+expect "a pre-existing SES identity is left alone" bash -c "! grep -q 'delete-email-identity' '$TMP/out4.txt'"
+
+# --- real (non-dry) runs against a stub that succeeds
+mkdir "$TMP/real"; cp -r "$TMP/bin" "$TMP/real/bin"
+cat > "$TMP/real/bin/aws" <<'STUB'
+#!/usr/bin/env bash
+echo "aws $*" >> "$CALL_LOG"
+case "$1 $2" in
+  "sts get-caller-identity") echo "${STUB_ACCOUNT:-123456789012}" ;;
+  "cloudfront get-distribution-config") echo '{"ETag":"E1","DistributionConfig":{"Enabled":true}}' ;;
+  "cloudfront get-distribution") echo E2 ;;
+esac
+exit 0
+STUB
+printf '#!/usr/bin/env bash\nexit 0\n' > "$TMP/real/bin/sleep"; chmod +x "$TMP/real/bin/"*
+real_teardown() { # real_teardown <state> <account-the-credentials-belong-to>; exit code in $RC
+  : > "$TMP/real.log"
+  CONFIG_FILE="$TMP/config.env" STATE_FILE="$1" ASSUME_YES=1 STUB_ACCOUNT="$2" CALL_LOG="$TMP/real.log" PATH="$TMP/real/bin:$PATH" \
+    bash "$INFRA/99-teardown.sh" > "$TMP/real.out" 2>&1 < /dev/null; RC=$?
+}
+
+cp "$TMP/full.state" "$TMP/wrong.state"; real_teardown "$TMP/wrong.state" 999999999999
+expect "wrong account: refuses to run" test "$RC" -ne 0
+expect "wrong account: deletes nothing" bash -c "! grep -qE 'delete|terminate|release' '$TMP/real.log'"
+
+cp "$TMP/full.state" "$TMP/ok.state"; real_teardown "$TMP/ok.state" 123456789012
+expect "right account: finishes and the inventory is clean" test "$RC" -eq 0
+expect "right account: forgets the old resource ids (keeps only the account)" bash -c "! grep -v '^ACCOUNT_ID=' '$TMP/ok.state' | grep -q ."
 exit $FAILED

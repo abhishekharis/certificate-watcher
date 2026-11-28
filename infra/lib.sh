@@ -53,6 +53,17 @@ save_state() { # save_state KEY VALUE : persists across scripts (skipped in dry-
   { grep -v "^${key}=" "$STATE_FILE" || true; printf '%s=%q\n' "$key" "$value"; } > "$STATE_FILE.tmp"
   mv "$STATE_FILE.tmp" "$STATE_FILE"
 }
+assert_account() { # refuse to delete anything unless the credentials belong to the account the state was written for
+  local actual
+  actual="$(aws sts get-caller-identity --query Account --output text 2>/dev/null)" || die "AWS credentials are not working"
+  [ -n "${ACCOUNT_ID:-}" ] || die "no ACCOUNT_ID in $STATE_FILE; run 00-preflight.sh"
+  [ "$actual" = "$ACCOUNT_ID" ] || die "these credentials belong to account $actual but the state is for $ACCOUNT_ID: refusing to delete anything"
+}
+reset_state() { # after a teardown the saved resource ids are stale; keep only the account
+  if dry; then return 0; fi
+  { grep '^ACCOUNT_ID=' "$STATE_FILE" || true; } > "$STATE_FILE.tmp"
+  mv "$STATE_FILE.tmp" "$STATE_FILE"
+}
 soft() { # like run, but a failure (e.g. resource already gone) is logged and the script carries on: for teardown
   show + "$@"
   if ! dry; then "$@" || log "continuing after a failure: $1 $2 $3"; fi

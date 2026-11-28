@@ -72,7 +72,9 @@ if dry; then
 else
   secret="$(aws ssm get-parameter --name "/$PROJECT/origin-verify" --with-decryption --query Parameter.Value --output text)" \
     || die "/$PROJECT/origin-verify is missing: run 02-secrets.sh first"
-  sed "s/__ORIGIN_VERIFY__/$secret/" "$WORK_DIR/dist.template.json" > "$WORK_DIR/dist.json"
+  # the secret travels in this process's environment only (never in an argument list visible to `ps`)
+  ORIGIN_SECRET="$secret" python3 -c 'import os,sys; t=open(sys.argv[1]).read().replace("__ORIGIN_VERIFY__", os.environ["ORIGIN_SECRET"]); open(sys.argv[2],"w").write(t)' \
+    "$WORK_DIR/dist.template.json" "$WORK_DIR/dist.json"
   unset secret
 fi
 capture CF_INFO aws cloudfront create-distribution --distribution-config "file://$WORK_DIR/dist.json" \

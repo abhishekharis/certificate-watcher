@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Deletes everything the other scripts created, in dependency order (CloudFront must be disabled and deployed before it
-# can be deleted; security groups can only go after the instance and database are gone). Failures on already-deleted
-# resources are logged and skipped. ASSUME_YES=1 skips the typed confirmations (used by the automated run; the deletion
+# can be deleted; security groups can only go after the instance and database are gone). It refuses to run if the AWS
+# credentials belong to a different account than the saved state. Failures on already-deleted resources are logged and skipped. ASSUME_YES=1 skips the typed confirmations (used by the automated run; the deletion
 # list is exactly what 02-07 created). Run DRY_RUN=1 first. The shared GitHub OIDC provider and your own budget are left alone.
 . "$(dirname "$0")/lib.sh"
+if ! dry; then assert_account; fi
 
 disable_and_delete_distribution() {
   local id=$1 etag
@@ -67,15 +68,36 @@ if confirm_name "$PROJECT-db"; then
   soft aws rds delete-db-instance --db-instance-identifier "$PROJECT-db" --skip-final-snapshot --delete-automated-backups
   soft aws rds wait db-instance-deleted --db-instance-identifier "$PROJECT-db"
 fi
+delete_sg() { # network interfaces linger briefly after the database goes, so retry while the group is "in use"
+  local sg=$1 n
+  if dry; then soft aws ec2 delete-security-group --group-id "$sg"; return 0; fi
+  for n in 1 2 3 4 5 6; do
+    show + aws ec2 delete-security-group --group-id "$sg"
+    if aws ec2 delete-security-group --group-id "$sg" 2>"$WORK_DIR/sg.err"; then return 0; fi
+    grep -q DependencyViolation "$WORK_DIR/sg.err" || { log "could not delete $sg: $(head -c 200 "$WORK_DIR/sg.err")"; return 0; }
+    log "security group $sg is still in use; retrying in 10 seconds"
+    sleep 10
+  done
+  log "gave up deleting security group $sg"
+}
 for sg in "${SG_RDS:-}" "${SG_EC2:-}"; do
-  if [ -n "$sg" ] && confirm_name "$sg"; then soft aws ec2 delete-security-group --group-id "$sg"; fi
+  if [ -n "$sg" ] && confirm_name "$sg"; then delete_sg "$sg"; fi
 done
 
 if confirm_name "/$PROJECT parameters"; then
   soft aws ssm delete-parameters --names "/$PROJECT/jwt-secret" "/$PROJECT/db-password" "/$PROJECT/admin-password" \
     "/$PROJECT/origin-verify" "/$PROJECT/admin-email" "/$PROJECT/db-host" "/$PROJECT/image-tag" "/$PROJECT/image-tag-previous"
 fi
-if confirm_name "$ADMIN_EMAIL"; then
+# only if 06-ses.sh created the identity: a pre-existing verified address may be used for other things
+if [ -n "${SES_CREATED:-}" ] && confirm_name "$ADMIN_EMAIL"; then
   soft aws sesv2 delete-email-identity --email-identity "$ADMIN_EMAIL"
 fi
-log "Teardown finished. Run infra/inventory.sh to confirm nothing billable is left."
+if dry; then
+  log "Dry run finished. A real run ends by running infra/inventory.sh and exits with its result."
+  exit 0
+fi
+reset_state
+log "Teardown finished. Checking what is left:"
+status=0
+"$INFRA_DIR/inventory.sh" || status=$?
+exit "$status"

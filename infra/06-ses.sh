@@ -7,5 +7,6 @@ if exists sesv2 get-email-identity --email-identity "$ADMIN_EMAIL"; then
   log "SES identity $ADMIN_EMAIL exists"
 else
   run aws sesv2 create-email-identity --email-identity "$ADMIN_EMAIL"
+  save_state SES_CREATED 1   # so teardown only deletes an identity this project created
 fi
 log "Open the verification email SES sent to $ADMIN_EMAIL and click the link before testing alerts."

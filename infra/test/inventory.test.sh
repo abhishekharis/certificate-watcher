@@ -10,10 +10,13 @@ mkdir "$TMP/bin"; cp "$INFRA/config.env.example" "$TMP/config.env"; : > "$TMP/st
 cat > "$TMP/bin/aws" <<'STUB'
 #!/usr/bin/env bash
 case "$1 $2" in
-  "rds describe-db-instances") [ -n "${LEFTOVER_RDS:-}" ] && echo certwatcher-db ;;
+  "sts get-caller-identity") [ -n "${STS_FAILS:-}" ] && { echo "ExpiredToken" >&2; exit 255; }; echo 123456789012 ;;
+  "rds describe-db-instances")
+    [ -n "${DENY_RDS:-}" ] && { echo "An error occurred (AccessDeniedException)" >&2; exit 254; }
+    [ -n "${LEFTOVER_RDS:-}" ] && echo certwatcher-db ;;
   "ssm describe-parameters") [ -n "${LEFTOVER_SSM:-}" ] && echo /certwatcher/jwt-secret ;;
   "cloudfront list-distributions") echo None ;;
-  "ecr describe-repositories") exit 254 ;;
+  "ecr describe-repositories") echo "An error occurred (RepositoryNotFoundException)" >&2; exit 254 ;;
 esac
 exit 0
 STUB
@@ -25,4 +28,8 @@ rc=$(LEFTOVER_RDS=1 run_inv); expect "a database left: exits 1" test "$rc" -eq 1
 expect "a database left: names it" grep -q certwatcher-db "$TMP/out.txt"
 rc=$(LEFTOVER_SSM=1 run_inv); expect "only free leftovers (SSM parameter): still exits 0" test "$rc" -eq 0
 expect "only free leftovers: still reported" grep -q "/certwatcher/jwt-secret" "$TMP/out.txt"
+rc=$(STS_FAILS=1 run_inv); expect "credentials that do not work: exits 2, never a false 'clean'" test "$rc" -eq 2
+rc=$(DENY_RDS=1 run_inv); expect "an AWS call that is denied: exits 2 (unknown), not 0" test "$rc" -eq 2
+expect "an unknown category is reported as UNKNOWN" grep -q UNKNOWN "$TMP/out.txt"
+rc=$(DENY_RDS=1 LEFTOVER_SSM=1 run_inv); expect "ECR 'not found' still counts as none (exit stays 2 only because of RDS)" test "$rc" -eq 2
 exit $FAILED

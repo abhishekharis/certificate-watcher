@@ -3,8 +3,10 @@
 . "$(dirname "$0")/lib.sh"
 need ACCOUNT_ID
 
-if exists budgets describe-budget --account-id "$ACCOUNT_ID" --budget-name "$PROJECT-monthly"; then
-  log "budget $PROJECT-monthly already exists"; exit 0
+existing="$(aws_read budgets describe-budgets --account-id "$ACCOUNT_ID" --query 'length(Budgets)' --output text 2>/dev/null || echo 0)"
+if [ "${existing:-0}" != "0" ] && [ "$existing" != "None" ]; then
+  log "this account already has $existing budget(s); not creating another. Check that one covers a monthly cost alert."
+  exit 0
 fi
 cat > "$WORK_DIR/budget.json" <<JSON
 {

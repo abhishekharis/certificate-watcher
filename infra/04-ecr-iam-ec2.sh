@@ -55,9 +55,15 @@ mkdir -p /opt/certwatcher /etc/certwatcher
 printf 'ECR_REPO_URI=%s\nAWS_REGION=%s\n' '$ECR_REPO_URI' '$AWS_REGION' > /etc/certwatcher/deploy.env
 UD
 
-if [ -n "${INSTANCE_ID:-}" ] && exists ec2 describe-instances --instance-ids "$INSTANCE_ID"; then
-  log "instance $INSTANCE_ID exists"
-else
+instance_state=""
+if [ -n "${INSTANCE_ID:-}" ]; then
+  instance_state="$(aws_read ec2 describe-instances --instance-ids "$INSTANCE_ID" --query 'Reservations[0].Instances[0].State.Name' --output text 2>/dev/null || true)"
+fi
+case "$instance_state" in
+  pending|running|stopping|stopped)
+  log "instance $INSTANCE_ID exists ($instance_state)"
+  ;;
+  *)
   AMI_ID="$(aws_read ssm get-parameter --name /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64 --query Parameter.Value --output text)"
   capture INSTANCE_ID aws ec2 run-instances --image-id "$AMI_ID" --instance-type "$INSTANCE_TYPE" \
     --iam-instance-profile "Name=$PROJECT-ec2" --security-group-ids "$SG_EC2" \
@@ -67,7 +73,8 @@ else
     --query 'Instances[0].InstanceId' --output text
   save_state INSTANCE_ID "$INSTANCE_ID"
   run aws ec2 wait instance-running --instance-ids "$INSTANCE_ID"
-fi
+  ;;
+esac
 
 if [ -z "${EIP_ALLOC_ID:-}" ]; then
   capture EIP_ALLOC_ID aws ec2 allocate-address --domain vpc \
