@@ -69,8 +69,8 @@ These development-only credentials are set in `docker-compose.yml` (not in the a
 | Where | What it is | Cost |
 |---|---|---|
 | **Locally** | `docker compose up --build` (above) | free |
-| **AWS (demo stack)** | CloudFront + S3 (frontend), EC2 (backend), RDS Postgres, SES, SSM, ECR; deployed by GitHub Actions with OIDC. Scripts with a dry-run mode, a complete teardown and a leftover check. Runbook: [`infra/README.md`](infra/README.md) | about $1 a day while up; create, verify, tear down |
-| **Free always-on VM** | The same app as one Docker Compose stack (Postgres, backend, Caddy with automatic HTTPS) on an always-free VM. Runbook: [`docs/DEPLOY-FREE.md`](docs/DEPLOY-FREE.md) | $0 inside the free allowance |
+| **AWS (demo stack)** | CloudFront + S3 (frontend), EC2 (backend), RDS Postgres, SES, SSM, ECR; deployed by GitHub Actions with OIDC. **Built and tested against stubs (dry runs, teardown order, rollback), but not yet run against real AWS**: see [`docs/BLOCKED.md`](docs/BLOCKED.md). Runbook: [`infra/README.md`](infra/README.md) | about $1 a day while up; create, verify, tear down |
+| **Free always-on VM** | The same app as one Docker Compose stack (Postgres, backend, Caddy with automatic HTTPS) for an always-free VM. The stack is tested locally (335 MiB under load); no VM exists yet. Runbook: [`docs/DEPLOY-FREE.md`](docs/DEPLOY-FREE.md) | $0 inside the free allowance |
 
 ```mermaid
 flowchart LR
@@ -135,10 +135,12 @@ connection. DNS resolution during "add domain" is likewise done before the trans
 - **The trust-all TLS manager** in `TlsCertificateFetcher` is deliberate: the fetcher only *reads* the certificate (it
   must work for expired and self-signed ones, which are exactly the cases we want to report) and sends no data. Expiry
   is judged by our own `StatusRule`, not by the TLS stack.
-- **Login limiter**: 5 failed logins per client address within 15 minutes returns `429` with `Retry-After`; a success resets
-  the count, other addresses are unaffected, and entries expire so memory stays bounded. Behind CloudFront or Caddy the
-  real address comes from `X-Forwarded-For`, which is only trusted under the `aws`/`prod` profiles (the origin accepts
-  traffic only from those proxies).
+- **Login limiter**: 5 login attempts per client address within 15 minutes, then `429` with `Retry-After`; a success resets
+  the count, other addresses are unaffected, attempts are counted atomically before the password is checked, and entries
+  expire so memory stays bounded. The client address is the direct peer, or, behind exactly one trusted proxy (CloudFront
+  or Caddy, `app.auth.forwarded-hops=1`), the **last** `X-Forwarded-For` entry, the one the proxy appended. Earlier
+  entries and the standard `Forwarded` header come from the client and are never trusted, so a client cannot pick its
+  own key or claim someone else's address.
 - **No default secrets in the application**: the jar has no working credentials. Development credentials live in
   `docker-compose.yml`; the `aws` and `prod` profiles read everything sensitive from the environment and fail at startup
   if it is missing. Tests assert this.

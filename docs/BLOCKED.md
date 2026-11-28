@@ -9,7 +9,7 @@ what to do. Nothing here is half-done or left running in AWS.
 and signing in needs a browser. No AWS resources were created in this run.
 
 **What to do:**
-1. `aws login` (account `699073937870`, region `us-east-2` is already set in `infra/config.env`).
+1. `aws login` (use the same AWS account as before; region `us-east-2` is already set in `infra/config.env`).
 2. Ask Claude to "run Task 9 of Plan 3 only" (`docs/superpowers/plans/2026-11-27-plan-3-finish-and-ship.md`). It creates the
    stack, checks the security properties, captures screenshots and a recording of the live site, proves the rollback and
    the CD pipeline once, tears everything down and proves it with `infra/inventory.sh`. About 1.5 hours, about $1 while up.

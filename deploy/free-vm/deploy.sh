@@ -36,7 +36,8 @@ fi
 start "$TAG"
 if wait_healthy; then
   printf '%s' "$TAG" > .tag
-  docker image prune -f >/dev/null 2>&1 || true
+  # drop unused images older than 3 days (old releases), not only dangling ones, so the small disk does not fill up
+  docker image prune -af --filter 'until=72h' >/dev/null 2>&1 || true
   echo "Deployed $TAG"
   exit 0
 fi
@@ -46,5 +47,8 @@ if [ -n "$PREVIOUS" ]; then
   echo "Rolling back to $PREVIOUS" >&2
   start "$PREVIOUS"
   wait_healthy || echo "WARNING: previous release $PREVIOUS is not healthy either" >&2
+else
+  echo "No previous release to roll back to; taking the failed stack down (data volumes are kept)" >&2
+  "${COMPOSE[@]}" down || true
 fi
 exit 1

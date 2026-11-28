@@ -41,6 +41,13 @@ new_sandbox; echo -n oldtag > "$TMP/deploy/.tag"; PULL_FAILS=1 run_script badtag
 expect "bad tag: exits non-zero" test "$RC" -ne 0
 expect "bad tag: never restarts anything" bash -c "! grep -q ' up -d' '$LOG'"
 
+new_sandbox; HEALTH=down run_script firsttag
+expect "failed first deploy: exits non-zero" test "$RC" -ne 0
+expect "failed first deploy: takes the broken stack down instead of leaving it running" grep -q "docker compose .* down" "$LOG"
+
+new_sandbox; run_script newtag
+expect "old images are pruned, not just dangling ones" grep -q "image prune -af" "$LOG"
+
 new_sandbox; run_script
 expect "usage: exits 2" test "$RC" -eq 2
 exit $FAILED

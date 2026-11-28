@@ -6,6 +6,9 @@ which talks to a non-public RDS Postgres. Secrets live in SSM Parameter Store, e
 instance role (no SMTP credentials), and GitHub Actions deploys with short-lived OIDC credentials. See
 `.github/workflows/deploy.yml` and `deploy/run-backend.sh`.
 
+**Status: built and tested against stubs (dry runs, teardown order, rollback, workflow checks); not yet run against real AWS.**
+See `../docs/BLOCKED.md`.
+
 **This is a demonstration stack, not a permanent one.** AWS has no free always-on server or database; the stack costs
 roughly $1 a day (about $25-35 a month if left running; estimates, not quotes). Create it, verify it, capture evidence,
 and tear it down the same day. For an always-on free link see `../docs/DEPLOY-FREE.md`.
@@ -15,8 +18,8 @@ and tear it down the same day. For an always-on free link see `../docs/DEPLOY-FR
 - AWS CLI v2, signed in (`aws login` or `aws configure sso`); `aws sts get-caller-identity` must work.
 - **Region:** this account sits under an organization policy that only allows `us-east-2` (other regions deny EC2, RDS,
   SSM, ECR and SES). `infra/config.env` already uses it. Check `Billing, Free Tier` for your credits first.
-- A budget alert exists before anything is created (one already did: $5/month). `01-budget.sh` creates `certwatcher-monthly`
-  only if you do not have your own.
+- A budget alert exists before anything is created. `01-budget.sh` creates a $5/month budget with email alerts, but skips
+  if the account already has any budget (check that yours covers a monthly cost alert).
 - `cp config.env.example config.env` and fill it in (git-ignored).
 
 ## Run order
@@ -84,4 +87,7 @@ gh variable delete AWS_ROLE_ARN --repo <owner/repo>   # and the other variables 
 ```
 
 CloudFront takes several minutes to disable before it can be deleted; the script waits. The shared GitHub OIDC provider and
-your own budget are left alone. Deleting the database skips the final snapshot, so its data is gone.
+any budget are left alone, and an SES identity is deleted only if `06-ses.sh` created it. The script refuses to run if your
+AWS credentials belong to a different account than the saved state, ends by running `inventory.sh` and exits with its
+result (0 clean, 1 something left, 2 could not tell, for example expired credentials). Deleting the database skips the
+final snapshot, so its data is gone.

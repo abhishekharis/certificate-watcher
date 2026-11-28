@@ -6,6 +6,7 @@
 //   01-login.png, 02-dashboard.png, 03-rejected-input.png, demo.webm (and demo.gif when ffmpeg is installed).
 // Exits 0 when login works, the dashboard shows at least 3 domains and the app visibly refuses a bad hostname.
 // Live sites may change status over time; that is logged, never a failure. The password is never printed.
+// It only ever deletes domains IT added: a demo hostname that already exists in the account is left alone (and reused).
 import { chromium } from 'playwright'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -29,6 +30,8 @@ if (!email || !password) {
   process.exit(2)
 }
 
+const started = Date.now()
+const lap = (what) => console.log(`[${Math.round((Date.now() - started) / 1000)}s] ${what}`)
 const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 fs.mkdirSync(out, { recursive: true })
 const videoDir = fs.mkdtempSync(path.join(out, '.video-'))
@@ -44,6 +47,7 @@ const context = await browser.newContext({
 const page = await context.newPage()
 page.setDefaultTimeout(20_000)
 let failure = null
+const added = [] // hostnames this run added; only these are removed again
 
 try {
   await page.goto(`${base}/login`)
@@ -54,20 +58,19 @@ try {
   await page.getByLabel('Password').fill(password)
   await page.getByRole('button', { name: 'Sign in' }).click()
   await page.getByRole('heading', { name: 'Domains' }).waitFor()
+  lap('logged in')
 
-  // Start clean so a re-run does not trip over duplicates from an earlier run.
   for (const host of DEMO_DOMAINS) {
-    const del = page.getByRole('button', { name: `Delete ${host}` })
-    if (await del.count()) {
-      await del.click()
-      await page.getByRole('row', { name: new RegExp(escapeRegExp(host)) }).waitFor({ state: 'detached' })
+    const row = page.getByRole('row', { name: new RegExp(escapeRegExp(host)) })
+    if (await row.count()) {
+      console.log(`reusing existing ${host} (will not be deleted)`)
+      continue
     }
-  }
-
-  for (const host of DEMO_DOMAINS) {
     await page.getByLabel('Hostname').fill(host)
     await page.getByRole('button', { name: 'Add domain' }).click()
-    await page.getByRole('row', { name: new RegExp(escapeRegExp(host)) }).waitFor()
+    await row.waitFor()
+    added.push(host)
+    lap(`added ${host}`)
   }
 
   // The first check of each domain runs asynchronously; wait until none says "Checking…".
@@ -77,6 +80,7 @@ try {
     console.warn('Some domains were still "Checking…" after 90 s; capturing anyway')
   }
   await page.waitForTimeout(800)
+  lap('statuses settled')
   await page.screenshot({ path: path.join(out, '02-dashboard.png'), fullPage: true })
 
   const rows = await page.getByRole('row').allInnerTexts()
@@ -91,15 +95,20 @@ try {
   console.log('refusal shown:', (await alert.innerText()).slice(0, 100))
   await page.screenshot({ path: path.join(out, '03-rejected-input.png') })
 
-  for (const host of DEMO_DOMAINS) {
-    const del = page.getByRole('button', { name: `Delete ${host}` })
-    if (await del.count()) await del.click()
-  }
-  await page.waitForTimeout(800)
 } catch (e) {
   failure = e
   await page.screenshot({ path: path.join(out, 'failure.png') }).catch(() => {})
 } finally {
+  // Always remove what this run added, even after a failure, so nothing is left behind in the account.
+  for (const host of added) {
+    try {
+      const del = page.getByRole('button', { name: `Delete ${host}` })
+      if (await del.count()) await del.click()
+    } catch {
+      console.warn(`could not delete ${host}; remove it by hand`)
+    }
+  }
+  await page.waitForTimeout(600).catch(() => {})
   const video = page.video()
   await context.close() // flushes the recording
   if (video) {
